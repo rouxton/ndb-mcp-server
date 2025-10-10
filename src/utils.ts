@@ -172,76 +172,79 @@ export function extractErrorMessage(error: any): string {
  * @param {string} value - Comma-separated list of values (e.g. "*prod*,>=2,true")
  * @returns {Array} Filtered array
  */
+interface NestedObject {
+  [key: string]: any;
+  name?: string;
+  value?: any;
+  properties?: NestedObject[];
+  tags?: { tagName: string; value: any }[];
+}
+
+function parseValue(value: string): string[][] {
+  return value.split('&').map(g => g.trim().split('|').map(v => v.trim()));
+}
+
+function compareValue(itemVal: any, orVal: string): boolean {
+  if (orVal.startsWith('!')) {
+    return String(itemVal) !== orVal.substring(1);
+  }
+  if (orVal.startsWith('>=')) {
+    return itemVal >= Number(orVal.substring(2));
+  }
+  if (orVal.startsWith('<=')) {
+    return itemVal <= Number(orVal.substring(2));
+  }
+  if (orVal.startsWith('>')) {
+    return itemVal > Number(orVal.substring(1));
+  }
+  if (orVal.startsWith('<')) {
+    return itemVal < Number(orVal.substring(1));
+  }
+  if (orVal.startsWith('*') && orVal.endsWith('*')) {
+    const search = orVal.slice(1, -1).toLowerCase();
+    return String(itemVal).toLowerCase().includes(search);
+  }
+  return String(itemVal) === orVal;
+}
+
 function matchNested(item: any, path: string[], value: string): boolean {
   if (path.length === 0) return false;
   const key = path[0];
   const rest = path.slice(1);
+  const andGroups = parseValue(value);
+
+  // Si la clé n'existe pas, on retourne true (car la propriété ne peut pas correspondre aux valeurs exclues)
+  if (item[key] === undefined) return true;
+
   if (Array.isArray(item)) {
-    // If current item is array, match any element recursively
-    return item.some((el) => matchNested(el, path, value));
+    return item.some((el: any) => matchNested(el, path, value));
   }
-  // Special handling for properties.<propertyName> and tags.<tagName>
+
   if ((key === 'properties' || key === 'tags') && rest.length > 0) {
     const nameKey = key === 'properties' ? 'name' : 'tagName';
     const nameToFind = rest[0];
     const valuePath = rest.slice(1);
-    if (!Array.isArray(item[key])) return false;
-    return item[key].some((obj: any) => {
-      if (!obj[nameKey] || obj[nameKey].toLowerCase() !== nameToFind.toLowerCase()) return false;
-      if (valuePath.length === 0) {
-        // Compare value property
-        const objVal = obj.value;
-        const orValues = value.split('|').map(v => v.trim());
-        return orValues.some(orVal => {
-          if (orVal.startsWith('!')) return String(objVal) !== orVal.substring(1);
-          if (orVal.startsWith('>=')) return objVal >= orVal.substring(2);
-          if (orVal.startsWith('<=')) return objVal <= orVal.substring(2);
-          if (orVal.startsWith('>')) return objVal > orVal.substring(1);
-          if (orVal.startsWith('<')) return objVal < orVal.substring(1);
-          if (orVal.startsWith('*') && orVal.endsWith('*')) {
-            const search = orVal.slice(1, -1).toLowerCase();
-            return String(objVal).toLowerCase().includes(search);
-          }
-          return String(objVal) === orVal;
-        });
-      } else {
-        // Continue recursion for deeper property
-        return matchNested(obj, valuePath, value);
-      }
-    });
+    if (!Array.isArray(item[key])) return true; // Si ce n'est pas un tableau, on ne peut pas filtrer, donc on garde
+    // Si la propriété imbriquée n'existe pas, on retourne true
+    const found = item[key].find((obj: any) => obj[nameKey]?.toLowerCase() === nameToFind.toLowerCase());
+    if (!found) return true;
+    if (valuePath.length === 0) {
+      const objVal = found.value;
+      return andGroups.every(andGroup => andGroup.some(orVal => compareValue(objVal, orVal)));
+    } else {
+      return matchNested(found, valuePath, value);
+    }
   }
-  // Array length filtering: e.g. versions.length, databases.length
+
   if ((rest.length === 1 && rest[0] === 'length' && Array.isArray(item[key])) || (rest.length === 0 && Array.isArray(item[key]))) {
     const count = item[key].length;
-    const orValues = value.split('|').map(v => v.trim());
-    return orValues.some(orVal => {
-      if (orVal.startsWith('>=')) return count >= Number(orVal.substring(2));
-      if (orVal.startsWith('<=')) return count <= Number(orVal.substring(2));
-      if (orVal.startsWith('>')) return count > Number(orVal.substring(1));
-      if (orVal.startsWith('<')) return count < Number(orVal.substring(1));
-      if (orVal.startsWith('=')) return count === Number(orVal.substring(1));
-      return count === Number(orVal);
-    });
+    return andGroups.every(andGroup => andGroup.some(orVal => compareValue(count, orVal)));
   }
+
   if (rest.length === 0) {
-    // Last segment: match value
     const itemVal = item?.[key];
-    // OR operator support
-    const orValues = value.split('|').map(v => v.trim());
-    return orValues.some(orVal => {
-      if (orVal.startsWith('!')) return String(itemVal) !== orVal.substring(1);
-      if (orVal.startsWith('>=')) return itemVal >= orVal.substring(2);
-      if (orVal.startsWith('<=')) return itemVal <= orVal.substring(2);
-      if (orVal.startsWith('>')) return itemVal > orVal.substring(1);
-      if (orVal.startsWith('<')) return itemVal < orVal.substring(1);
-      if (orVal.startsWith('*') && orVal.endsWith('*')) {
-        const search = orVal.slice(1, -1).toLowerCase();
-        return String(itemVal).toLowerCase().includes(search);
-      }
-      return String(itemVal) === orVal;
-    });
+    return andGroups.every(andGroup => andGroup.some(orVal => compareValue(itemVal, orVal)));
   } else {
-    // Not last segment: recurse
     return matchNested(item?.[key], rest, value);
   }
 }
@@ -250,55 +253,81 @@ export function advancedFilter(arr: any[], valueType?: string, value?: string): 
   if (!Array.isArray(arr) || !valueType || !value) return arr;
   const keys = valueType.split(',').map((k: string) => k.trim());
   const values = value.split(',').map((v: string) => v.trim());
-  return arr
-    .map((item: any) => {
-      let keep = true;
-      let newItem = { ...item };
-      keys.forEach((key: string, idx: number) => {
-        const val = values[idx];
-        // Multi-level nested filtering: dot notation
-        if (key.includes('.')) {
-          const path = key.split('.');
-          // If the first segment is an array property, prune it
-          if (Array.isArray(item[path[0]])) {
-            const filteredArr = item[path[0]].filter((el: any) => matchNested(el, path.slice(1), val));
-            newItem[path[0]] = filteredArr;
-            if (filteredArr.length === 0) keep = false;
-          } else {
-            // If not an array, just match as before
-            if (!matchNested(item, path, val)) keep = false;
-          }
+
+  return arr.filter((item: any) => {
+    let keep = true;
+    keys.forEach((key: string, idx: number) => {
+      const val = values[idx];
+      if (key.includes('.')) {
+        const path = key.split('.');
+        if (!matchNested(item, path, val)) keep = false;
+      } else {
+        const andGroups = parseValue(val);
+        if (item[key] === undefined) return; // Si la clé n'existe pas, on ne filtre pas
+        if (Array.isArray(item[key])) {
+          const count = item[key].length;
+          if (!andGroups.every(andGroup => andGroup.some(orVal => compareValue(count, orVal)))) keep = false;
         } else {
-          // OR operator support: split by '|', match if any value matches
-          const orValues = val.split('|').map(v => v.trim());
-          if (Array.isArray(item[key])) {
-            const count = item[key].length;
-            if (!orValues.some(orVal => {
-              if (orVal.startsWith('>=')) return count >= Number(orVal.substring(2));
-              if (orVal.startsWith('<=')) return count <= Number(orVal.substring(2));
-              if (orVal.startsWith('>')) return count > Number(orVal.substring(1));
-              if (orVal.startsWith('<')) return count < Number(orVal.substring(1));
-              if (orVal.startsWith('=')) return count === Number(orVal.substring(1));
-              return count === Number(orVal);
-            })) keep = false;
-          } else {
-            const itemVal = item[key];
-            if (!orValues.some(orVal => {
-              if (orVal.startsWith('!')) return String(itemVal) !== orVal.substring(1);
-              if (orVal.startsWith('>=')) return itemVal >= orVal.substring(2);
-              if (orVal.startsWith('<=')) return itemVal <= orVal.substring(2);
-              if (orVal.startsWith('>')) return itemVal > orVal.substring(1);
-              if (orVal.startsWith('<')) return itemVal < orVal.substring(1);
-              if (orVal.startsWith('*') && orVal.endsWith('*')) {
-                const search = orVal.slice(1, -1).toLowerCase();
-                return String(itemVal).toLowerCase().includes(search);
-              }
-              return String(itemVal) === orVal;
-            })) keep = false;
-          }
+          const itemVal = item[key];
+          if (!andGroups.every(andGroup => andGroup.some(orVal => compareValue(itemVal, orVal)))) keep = false;
         }
+      }
+    });
+    return keep;
+  });
+}
+
+
+/**
+ * Validate and collect missing parameters using Zod schema
+ *
+ * @param args - The arguments to validate
+ * @param inputFile - The input file containing engine-specific properties
+ * @param schema - The Zod schema to validate against
+ * @returns An array of missing parameters
+ */
+export async function validateAndCollectMissingParams(args: any, inputFile: any, schema: any) {
+  const missing = [];
+  // Use the provided schema to check required fields
+  const result = schema.safeParse(args);
+  if (!result.success) {
+    for (const err of result.error.errors) {
+      missing.push({
+        parameter: err.path.join('.'),
+        description: err.message,
+        type: 'required'
       });
-      return keep ? newItem : null;
-    })
-    .filter(Boolean);
+    }
+  }
+  // Custom cross-field validation: nodeCount === nodes.length
+  if (
+    typeof args.nodeCount === 'number' &&
+    Array.isArray(args.nodes)
+  ) {
+    if (args.nodeCount !== args.nodes.length) {
+      missing.push({
+        parameter: 'nodeCount',
+        description: `nodeCount (${args.nodeCount}) does not match number of nodes (${args.nodes.length})`,
+        type: 'cross_field'
+      });
+    }
+  }
+  // Check specific engine properties from inputFile
+  if (inputFile?.properties) {
+    for (const prop of inputFile.properties) {
+      if (prop.required === 'Y') {
+        const hasValue = args.actionArguments?.some((arg: any) => arg.name === prop.name);
+        if (!hasValue) {
+          missing.push({
+            parameter: prop.name,
+            description: prop.description || prop.display_name,
+            type: 'engine_specific',
+            engineProperty: true,
+            defaultValue: prop.default_value
+          });
+        }
+      }
+    }
+  }
+  return missing;
 }

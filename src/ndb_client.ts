@@ -152,20 +152,35 @@ export function createNDBClient(): NDBClient {
   const password = process.env.NDB_PASSWORD;
   const timeout = process.env.NDB_TIMEOUT ? parseInt(process.env.NDB_TIMEOUT) : 30000;
   const verifySsl = process.env.NDB_VERIFY_SSL !== 'false';
-
-  if (!baseUrl) {
+  
+  // Load custom instructions
+  const customInstructions = process.env.NDB_CUSTOM_INSTRUCTIONS
+    ? process.env.NDB_CUSTOM_INSTRUCTIONS.split('|').map(s => s.trim()).filter(s => s.length > 0)
+    : [];
+  
+    if (!baseUrl) {
     throw new Error('Missing required environment variable: NDB_BASE_URL');
   }
 
+  const config: NDBConfig = {
+    baseUrl,
+    timeout,
+    verifySsl,
+    customInstructions    
+  };
+
   if (token) {
     // Token-based authentication
-    return new NDBClient({ baseUrl, token, timeout, verifySsl });
+    config.token = token;
   } else if (username && password) {
     // Basic authentication
-    return new NDBClient({ baseUrl, username, password, timeout, verifySsl });
+    config.username = username;
+    config.password = password;
   } else {
     throw new Error('Missing required environment variables: NDB_TOKEN or (NDB_USERNAME and NDB_PASSWORD)');
   }
+  
+  return new NDBClient(config);
 }
 
 /**

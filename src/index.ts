@@ -14,6 +14,7 @@ import 'dotenv/config';
 import { Server } from '@modelcontextprotocol/sdk/server/index.js';
 import { StdioServerTransport } from '@modelcontextprotocol/sdk/server/stdio.js';
 import {
+  InitializeRequestSchema,
   CallToolRequestSchema,
   ErrorCode,
   ListToolsRequestSchema,
@@ -21,17 +22,56 @@ import {
 } from '@modelcontextprotocol/sdk/types.js';
 
 import { NDBClient, createNDBClient } from './ndb_client.js';
-import { advancedFilter } from './utils.js';
+import { advancedFilter, validateAndCollectMissingParams } from './utils.js';
 import { tools } from './tools.js';
-import { ProvisionDatabaseRequestSchema } from './schemas.js';
+import { ProvisionDatabaseRequestSchema, RestoreDatabaseRequestSchema, UpdateTimeMachineRequestSchema, CreateCloneRequestSchema, CreateDbserverRequestSchema } from './schemas.js';
 import type { ToolCallArgs } from './types.js';
+import { 
+  loadCustomInstructions, 
+  generateSystemPrompt
+} from './custom_instructions.js';
 
 // Create the MCP server
 const server = new Server(
   {
     name: 'ndb-mcp-server',
-    version: '1.1.3', // Updated version
-    description: `NDB MCP Server for managing Nutanix Database Service (NDB). It provides mutliples tools to manage databases, clones, snapshots, and infrastructure through natural language commands.
+    version: '1.4.1', // Updated version with custom instructions support    
+  }
+);
+
+// Initialize NDB client and custom instructions
+let ndbClient: NDBClient;
+let customInstructionsConfig: any;
+
+try {
+  ndbClient = createNDBClient();
+  customInstructionsConfig = loadCustomInstructions();
+  
+  console.error('✅ NDB MCP Server initialized successfully');
+  if (customInstructionsConfig.instructions.length > 0) {
+    console.error(`📋 Loaded ${customInstructionsConfig.instructions.length} custom instructions`);
+  }
+} catch (error) {
+  console.error('❌ Failed to initialize NDB client:', error);
+  process.exit(1);
+}
+
+server.setRequestHandler(InitializeRequestSchema, async (request) => {
+  return {
+    protocolVersion: "2024-11-05",
+    capabilities: {
+      tools: {},
+      resources: {},
+      prompts: {}
+    },
+    serverInfo: {
+      name: "ndb-mcp-server",
+      version: "1.4.1",
+      description: `NDB MCP Server for managing Nutanix Database Service (NDB) with custom instructions support. 
+    It provides multiple tools to manage databases, clones, snapshots, and infrastructure through natural language commands.
+    
+    Custom Instructions Support:
+    - Supports custom behavioral instructions via environment variables
     
     Hints:
     - Most of the request asking for information about databases will go either through list_databases or list_dbservers, the latter being able to provide information about databases running on a specific dbserver, and thus also aother information like the cluster
@@ -41,21 +81,17 @@ const server = new Server(
     - This MCP server does not provide tools to configure NDB itself, such as creating users or configuring profiles. It is focused on database management, clones, snapshots, and infrastructure operations. Configure NDB using the official NDB UI or CLI.
     - Any request involving mass action (creating or deleting several databases, servers, clones, etc.) should be avoided to prevent accidental data loss or service disruption.
     - When displaying information about any entity (databases, clones, snapshots, etc.), always include the entity name for easy identification (avoid entity ID only as it might not be meaningful).
+    - Time values are GMT if not specified otherwise in the value. Convert to local TZ before displaying.
 
+    Instructions:
+    - Always check all the tools available and use the most efficient one, i.e. the one(s) that could retrieve the right information with the minimum effort (time and resources like tokens).
+    - **CRITICAL** : When an error occurs, always get back to the user and ask for instruction, never try to solve it by yourself, the problem might be caused by a recent change in the API so you won't fix it alone.
+    - If you need to make changes to the request, explain the changes to the user and ask for confirmation before proceeding.
+    - Follow any custom instructions provided in the systemPrompt field of responses.    
     `,
-  }
-);
-
-// Initialize NDB client
-let ndbClient: NDBClient;
-
-try {
-  ndbClient = createNDBClient();
-  console.error('✅ NDB MCP Server initialized successfully');
-} catch (error) {
-  console.error('❌ Failed to initialize NDB client:', error);
-  process.exit(1);
-}
+    }
+  };
+});
 
 // List tools handler
 server.setRequestHandler(ListToolsRequestSchema, async () => {
@@ -67,32 +103,45 @@ server.setRequestHandler(CallToolRequestSchema, async (request) => {
   const { name, arguments: args } = request.params;
 
   try {
+    // Execute the tool and get its response
     const result = await handleToolCall(name, args as ToolCallArgs);
+    
+    // Return the tool result with system prompt
     return {
       content: [{
         type: "text",
-        text: JSON.stringify(result, null, 2) // JSON brut formaté
+        text: JSON.stringify({
+          ...result,
+          systemPrompt: generateSystemPrompt(customInstructionsConfig)
+        }, null, 2)
       }]
     };
   } catch (error) {
     if (error instanceof McpError) {
       throw error;
     }
-
     const errorMessage = error instanceof Error ? error.message : 'Unknown error occurred';
     const statusCode = (error as any).response?.status;
     const responseData = (error as any).response?.data;
-
-    let detailedError = {
-      message: `NDB API Error: ${errorMessage}`,
-      statusCode: statusCode || 'N/A',
-      response: responseData || 'No additional details available'
-    };
-
+    
+    let detailedError = `NDB API Error: ${errorMessage}`;
+    if (statusCode) {
+      detailedError += ` (HTTP ${statusCode})`;
+    }
+    if (responseData) {
+      detailedError += `\nResponse: ${JSON.stringify(responseData, null, 2)}`;
+    }
+    // Return error with system prompt
     return {
       content: [{
         type: "text",
-        text: JSON.stringify(detailedError, null, 2)
+        text: JSON.stringify({
+          status: 'error',
+          message: errorMessage,
+          details: detailedError,
+          timestamp: new Date().toISOString(),
+          systemPrompt: generateSystemPrompt(customInstructionsConfig)
+        }, null, 2)
       }]
     };
   }
@@ -108,8 +157,6 @@ async function handleToolCall(name: string, args: ToolCallArgs): Promise<any> {
       return handleListDatabases(args);
     case 'get_database':
       return handleGetDatabase(args);
-    case 'get_provision_inputs':
-      return handleGetProvisionInputs(args);
     case 'provision_database':
       return handleProvisionDatabase(args); 
     case 'register_database':
@@ -124,6 +171,8 @@ async function handleToolCall(name: string, args: ToolCallArgs): Promise<any> {
       return handleListDbservers(args);
     case 'get_dbserver':
       return handleGetDbserver(args);
+    case 'create_dbserver':
+      return handleCreateDbserver(args);
     case 'register_dbserver':
       return handleRegisterDbserver(args);
     case 'delete_dbserver':
@@ -152,6 +201,14 @@ async function handleToolCall(name: string, args: ToolCallArgs): Promise<any> {
       return handlePauseTimeMachine(args);
     case 'resume_time_machine':
       return handleResumeTimeMachine(args);
+    case 'add_authorized_server':
+      return handleAddAuthorizedServer(args);
+    case 'get_authorized_server':
+      return handleGetAuthorizedServer(args);
+    case 'get_time_machine_access':
+      return handleGetTimeMachineAccess(args);
+    case 'grant_time_machine_access':
+      return handleGrantTimeMachineAccess(args);
 
     // Snapshot Management
     case 'list_snapshots':
@@ -199,10 +256,216 @@ async function handleToolCall(name: string, args: ToolCallArgs): Promise<any> {
     case 'get_current_user':
       return handleGetCurrentUser();
 
+    // Database Restore
+    case 'restore_database':
+      return handleRestoreDatabase(args);
+    case 'update_time_machine':
+      return handleUpdateTimeMachine(args);
+
+    
     default:
       throw new McpError(ErrorCode.MethodNotFound, `Unknown tool: ${name}`);
   }
 }
+
+// Function to generate contextual suggestions for all profile types
+async function generateSuggestions(
+  args: any, 
+  missingParams: any[], 
+  context?: { caller: 'handleProvisionDatabase' | 'handleCreateClone' | 'other' }
+) {
+  const suggestions: any = {};
+
+  for (const param of missingParams) {
+    switch (param.parameter) {
+      case 'softwareProfileId': {
+        // Fetch software profiles with advanced filtering
+        const valueType = ['versions.published', 'versions.deprecated', 'topology'];
+        const value = ['true', 'false', args.clustered ? 'ALL|cluster' : 'ALL|single'];
+
+        if (Array.isArray(args.requiredClusterIds) && args.requiredClusterIds.length > 0) {
+          valueType.push('clusterAvailability.nxClusterId', 'clusterAvailability.status');
+          value.push(args.requiredClusterIds.join('|'), 'ACTIVE');
+        }
+
+        const profiles = await handleListProfiles({
+          engine: args.databaseType,
+          type: 'Software',
+          valueType: valueType.join(','),
+          value: value.join(',')
+        });
+
+        suggestions.softwareProfiles = profiles.map((p: any) => ({
+          id: p.id,
+          name: p.name,
+          engineType: p.engineType,
+          dbVersion: p.dbVersion,
+          topology: p.topology,
+          clusterAvailability: p.clusterAvailability,
+          publishedVersions: Array.isArray(p.versions)
+            ? p.versions.map((v: any) => ({ id: v.id, name: v.name, dbVersion: v.dbVersion }))
+            : []
+        }));
+        break;
+      }
+      case 'networkProfileId': {
+        // Build advanced filtering criteria
+        const valueType = ['versions.published', 'versions.deprecated', 'topology'];
+        const value = ['true', 'false', args.clustered ? 'cluster' : 'ALL'];
+
+        // If not clustered and nxClusterId is provided, filter by nxClusterId
+        if (!args.clustered && args.nxClusterId) {
+          valueType.push('nxClusterId');
+          value.push(args.nxClusterId);
+        }
+
+        // If clustered, include cluster ID filtering in advanced filtering
+        if (args.clustered && Array.isArray(args.requiredClusterIds) && args.requiredClusterIds.length > 0) {
+          valueType.push('versions.properties.name', 'versions.properties.value');
+          value.push('CLUSTER_ID_\d', args.requiredClusterIds.join('|'));
+        }
+
+        // Fetch network profiles with advanced filtering
+        const profiles = await handleListProfiles({
+          engine: args.databaseType,
+          type: 'Network',
+          valueType: valueType.join(','),
+          value: value.join(',')
+        });
+
+        suggestions.networkProfiles = profiles.map((p: any) => ({
+          id: p.id,
+          name: p.name,
+          engineType: p.engineType,
+          dbVersion: p.dbVersion,
+          topology: p.topology,
+          description: p.description,
+          publishedVersions: Array.isArray(p.versions)
+            ? p.versions.map((v: any) => ({
+                id: v.id,
+                name: v.name,
+                dbVersion: v.dbVersion,
+                topology: v.topology,
+                description: v.description,
+                properties: v.properties
+              }))
+            : []
+        }));
+        break;
+      }
+      case 'dbParameterProfileId':
+      case 'databaseParameterProfileId': {
+        // Fetch DB parameter profiles with advanced filtering
+        const profiles = await handleListProfiles({
+          engine: args.databaseType,
+          type: 'Database_Parameter',
+          valueType: 'versions.published,versions.deprecated',
+          value: 'true,false'
+        });
+
+        suggestions.dbParameterProfiles = profiles.map((p: any) => ({
+          id: p.id,
+          name: p.name,
+          engineType: p.engineType,
+          dbVersion: p.dbVersion,
+          description: p.description,
+          publishedVersions: Array.isArray(p.versions)
+            ? p.versions.filter((v: any) => v.published && !v.deprecated).map((v: any) => ({
+                id: v.id,
+                name: v.name,
+                dbVersion: v.dbVersion
+              }))
+            : []
+        }));
+        break;
+      }
+      case 'computeProfileId': {
+        // Fetch all published compute profiles
+        const profiles = await handleListProfiles({
+          type: 'Compute',
+          valueType: 'versions.published,versions.deprecated',
+          value: 'true,false'
+        });
+
+        suggestions.computeProfiles = profiles.map((p: any) => ({
+          id: p.id,
+          name: p.name,
+          description: p.description,
+          publishedVersions: Array.isArray(p.versions)
+            ? p.versions.map((v: any) => ({
+                id: v.id,
+                name: v.name,
+                description: v.description
+              }))
+            : []
+        }));
+        break;
+      }
+      case 'timeMachineId': {
+        // Fetch time machine details
+        const timeMachineDetails = await handleListTimeMachines({
+          status: 'READY'
+        });
+
+        suggestions.timeMachines = timeMachineDetails.map((t: any) => ({
+          id: t.id,
+          name: t.name,
+          description: t.description,
+          databaseType: t.type,
+        }));
+        break;
+      }
+      case 'nxClusterId': {
+        const clusters = await handleListClusters({});
+        suggestions.nxClusters = clusters.map((c: any) => ({
+          id: c.id,
+          name: c.name,
+          description: c.description,
+          databaseType: c.type,
+        }));
+        break;
+      }
+      case 'dbserverId': {        
+        const dbServers: any[] = [];
+         if (context?.caller === 'handleProvisionDatabase') {
+          const servers = await handleListDbservers({
+            loadDatabases: true,
+            valueType: 'databaseType,databases,status,dbserverClusterId,eraCreated',
+            value: args.databaseType + ',0,UP,null,true'            
+          });
+          dbServers.push(...servers);
+        } else if (context?.caller === 'handleCreateClone') {
+          const servers = await handleGetAuthorizedServer({
+            timeMachineId: args.timeMachineId,
+            usable: true
+          });
+          dbServers.push(...servers);
+        } else {
+          break; // Unknown context, skip dbserver suggestions
+        } 
+        suggestions.dbServers = dbServers.map((d: any) => ({
+          id: d.id,
+          name: d.name,
+          description: d.description,
+          nxClusterId: d.nxClusterId,
+          properties: d.properties,
+          ownerId: d.ownerId,
+          dateCreated: d.dateCreated,
+          dateModified: d.dateModified,
+          tags: d.tags,
+        }));
+        break;
+      }
+      case 'timeMachineInfo.slaId': {
+        const slas = await handleListSlas({});
+        suggestions.slaPolicies = slas;
+        break;
+      }
+    }
+  }
+  return suggestions;
+}
+
 
 ///////////////////////////////
 // Database Management Handlers
@@ -228,6 +491,7 @@ async function handleListDatabases(args: any) {
         dbserverLogicalClusterId: db.dbserverLogicalClusterId,
         timeMachineId: db.timeMachineId,
         timeZone: db.timeZone,
+        properties: args.detailed ? db.properties : undefined,
         tags: Array.isArray(db.tags) ? db.tags.map((t: any) => ({
           tagId: t.tagId,
           entityId: t.entityId,
@@ -250,11 +514,6 @@ async function handleGetDatabase(args: any) {
   return await ndbClient.get(`/databases/${args.databaseId}`, params);
 }
 
-async function handleGetProvisionInputs(args: any) {
-  const category = args.category;
-  return await ndbClient.get(`/app_types/${args.databaseEngine}/provision/input-file`, { category });
-}
-
 async function handleProvisionDatabase(args: any) {
   // Determine input categories based on provisioning scenario
   let category = 'db_server;database';
@@ -263,6 +522,9 @@ async function handleProvisionDatabase(args: any) {
   } else {
     category = 'db_server;database';
   }
+  if (!args.createDbserver) {
+    category = 'database';
+  }
 
   // Step 1: Fetch engine-specific parameters
   const inputFile = await ndbClient.get(`/app_types/${args.databaseType}/provision/input-file`, {
@@ -270,7 +532,7 @@ async function handleProvisionDatabase(args: any) {
   });
 
   // Step 2: Check and collect missing resources
-  const missingParams = await validateAndCollectMissingParams(args, inputFile);
+  const missingParams = await validateAndCollectMissingParams(args, inputFile, ProvisionDatabaseRequestSchema);
 
   if (missingParams.length > 0) {
     // Return a help message with missing parameters and suggestions
@@ -278,7 +540,7 @@ async function handleProvisionDatabase(args: any) {
       status: 'validation_required',
       message: 'Some required parameters are missing. Please provide the following:',
       missingParameters: missingParams,
-      suggestions: await generateSuggestions(args, missingParams)
+      suggestions: await generateSuggestions(args, missingParams, { caller: 'handleProvisionDatabase' })
     };
   }
 
@@ -306,210 +568,6 @@ async function executeProvisionDatabase(args: any, testMode?: boolean) {
     };
   }
   return await ndbClient.post('/databases/provision', data);
-}
-
-// Function to validate and collect missing parameters using zod
-async function validateAndCollectMissingParams(args: any, inputFile: any) {
-  const missing = [];
-  // Use zod schema to check required fields
-  const result = ProvisionDatabaseRequestSchema.safeParse(args);
-  if (!result.success) {
-    for (const err of result.error.errors) {
-      missing.push({
-        parameter: err.path.join('.'),
-        description: err.message,
-        type: 'required'
-      });
-    }
-  }
-  // Custom cross-field validation: nodeCount === nodes.length
-  if (
-    typeof args.nodeCount === 'number' &&
-    Array.isArray(args.nodes)
-  ) {
-    if (args.nodeCount !== args.nodes.length) {
-      missing.push({
-        parameter: 'nodeCount',
-        description: `nodeCount (${args.nodeCount}) does not match number of nodes (${args.nodes.length})`,
-        type: 'cross_field'
-      });
-    }
-  }
-  // Check specific engine properties from inputFile
-  if (inputFile?.properties) {
-    for (const prop of inputFile.properties) {
-      if (prop.required === 'Y') {
-        const hasValue = args.actionArguments?.some((arg: any) => arg.name === prop.name);
-        if (!hasValue) {
-          missing.push({
-            parameter: prop.name,
-            description: prop.description || prop.display_name,
-            type: 'engine_specific',
-            engineProperty: true,
-            defaultValue: prop.default_value
-          });
-        }
-      }
-    }
-  }
-  return missing;
-}
-
-// Function to generate contextual suggestions for all profile types
-async function generateSuggestions(args: any, missingParams: any[]) {
-  const suggestions: any = {};
-
-  for (const param of missingParams) {
-    switch (param.parameter) {
-      case 'softwareProfileId': {
-        // Get all software profiles for the engine
-        const profiles = await handleListProfiles({ engine: args.databaseType, type: 'Software' });
-        // Build advancedFilter keys/values
-        let valueType = 'versions.published,versions.deprecated';
-        let value = 'true,false';
-        // If clustered, filter for topology
-        if (args.clustered) {
-          valueType += ',topology';
-          value += ',ALL|cluster';
-        } else {
-          value += ',ALL|single';
-          valueType += ',topology';
-        }
-        // If requiredClusterIds is provided, filter for clusterAvailability
-        if (Array.isArray(args.requiredClusterIds) && args.requiredClusterIds.length > 0) {
-          const clusterGuids = args.requiredClusterIds.join('|');
-          valueType += ',clusterAvailability.nxClusterId,clusterAvailability.status';
-          value += `,${clusterGuids},ACTIVE`;
-        }
-        // Apply advancedFilter
-        const filtered = advancedFilter(profiles, valueType, value);
-        suggestions.softwareProfiles = filtered.map((p: any) => ({
-          id: p.id,
-          name: p.name,
-          engineType: p.engineType,
-          dbVersion: p.dbVersion,
-          topology: p.topology,
-          clusterAvailability: p.clusterAvailability,
-          publishedVersions: Array.isArray(p.versions)
-            ? p.versions.map((v: any) => ({ id: v.id, name: v.name, dbVersion: v.dbVersion }))
-            : []
-        }));
-        break;
-      }
-      case 'computeProfileId': {
-        // Placeholder for compute profile logic
-        suggestions.computeProfiles = [];
-        break;
-      }
-      case 'networkProfileId': {
-        // Get all network profiles for the engine
-        const profiles = await handleListProfiles({ engine: args.databaseType, type: 'Network' });
-        // Build topology filter
-        const topologyFilter = args.clustered ? 'cluster' : 'ALL';
-        // Extract required cluster IDs from nodes of type 'database'
-        const requiredClusterIds = Array.isArray(args.nodes)
-          ? args.nodes.filter((node: any) => Array.isArray(node.properties) && node.properties.some((p: any) => p.name === 'node_type' && p.value === 'database'))
-              .map((node: any) => node.nxClusterId)
-              .filter((id: any) => !!id)
-          : [];
-        suggestions.networkProfiles = profiles
-          .filter((p: any) => {
-            // Only published, non-deprecated versions with correct topology
-            if (!Array.isArray(p.versions)) return false;
-            const matchingVersions = p.versions.filter((v: any) => {
-              if (!(v.published && !v.deprecated)) return false;
-              if (v.topology !== topologyFilter) return false;
-              // If clustered, check cluster IDs
-              if (args.clustered && requiredClusterIds.length > 0) {
-                // Extract cluster IDs from properties
-                const clusterProps = Array.isArray(v.properties) ? v.properties.filter((prop: any) => /^CLUSTER_ID_\d$/.test(prop.name)) : [];
-                const versionClusterIds = clusterProps.map((prop: any) => prop.value);
-                // All requiredClusterIds must be present in versionClusterIds
-                return requiredClusterIds.every((id: string) => versionClusterIds.includes(id));
-              }
-              return true;
-            });
-            return matchingVersions.length > 0;
-          })
-          .map((p: any) => ({
-            id: p.id,
-            name: p.name,
-            engineType: p.engineType,
-            dbVersion: p.dbVersion,
-            topology: p.topology,
-            description: p.description,
-            publishedVersions: p.versions
-              .filter((v: any) => {
-                if (!(v.published && !v.deprecated)) return false;
-                if (v.topology !== topologyFilter) return false;
-                if (args.clustered && requiredClusterIds.length > 0) {
-                  const clusterProps = Array.isArray(v.properties) ? v.properties.filter((prop: any) => /^CLUSTER_ID_\d$/.test(prop.name)) : [];
-                  const versionClusterIds = clusterProps.map((prop: any) => prop.value);
-                  return requiredClusterIds.every((id: string) => versionClusterIds.includes(id));
-                }
-                return true;
-              })
-              .map((v: any) => ({
-                id: v.id,
-                name: v.name,
-                dbVersion: v.dbVersion,
-                topology: v.topology,
-                description: v.description,
-                properties: v.properties
-              }))
-          }));
-        break;
-      }
-      case 'dbParameterProfileId': {
-        // Get all DB parameter profiles for the engine
-        const profiles = await handleListProfiles({ engine: args.databaseType, type: 'Database_Parameter' });
-        // Only published versions
-        suggestions.dbParameterProfiles = profiles
-          .filter((p: any) => Array.isArray(p.versions) && p.versions.some((v: any) => v.published && !v.deprecated))
-          .map((p: any) => ({
-            id: p.id,
-            name: p.name,
-            engineType: p.engineType,
-            dbVersion: p.dbVersion,
-            description: p.description,
-            publishedVersions: Array.isArray(p.versions)
-              ? p.versions.filter((v: any) => v.published && !v.deprecated).map((v: any) => ({
-                  id: v.id,
-                  name: v.name,
-                  dbVersion: v.dbVersion,
-                  description: v.description
-                }))
-              : []
-          }));
-        break;
-      }
-      case 'softwareProfileVersionId': {
-        // If softwareProfileId is known, get profile and return published/non-deprecated versions
-        if (args.softwareProfileId) {
-          const profile = await handleGetProfile({ profileId: args.softwareProfileId });
-          if (profile && Array.isArray(profile.versions)) {
-            suggestions.softwareProfileVersions = profile.versions
-              .filter((v: any) => v.published && !v.deprecated)
-              .map((v: any) => ({
-                id: v.id,
-                name: v.name,
-                dbVersion: v.dbVersion,
-                description: v.description
-              }));
-          } else {
-            suggestions.softwareProfileVersions = [];
-          }
-        } else {
-          // If softwareProfileId is not known, let the softwareProfileId case handle it
-          suggestions.softwareProfileVersions = [];
-        }
-        break;
-      }
-      // ...add more cases for other profile types as needed...
-    }
-  }
-
-  return suggestions;
 }
 
 async function handleRegisterDatabase(args: any) {
@@ -541,6 +599,25 @@ async function handleDeregisterDatabase(args: any) {
   return await ndbClient.delete(`/databases/${args.databaseId}`, data);
 }
 
+async function handleRestoreDatabase(args: any) {
+  // Validate args using the RestoreDatabaseRequestSchema
+  const result = RestoreDatabaseRequestSchema.safeParse(args);
+  if (!result.success) {
+    return {
+      status: 'validation_error',
+      errors: result.error.errors
+    };
+  }
+
+  const data = result.data;
+  return await ndbClient.post(`/databases/${data.databaseId}/restore`, {
+    userPitrTimestamp: data.userPitrTimestamp,
+    snapshotId: data.snapshotId,
+    actionArguments: data.actionArguments
+  });
+}
+
+
 ///////////////////////////////////
 // Database Server Management Handlers
 //////////////////////////////////////
@@ -569,6 +646,10 @@ async function handleListDbservers(args: any) {
           ownerId: srv.ownerId,
           dateCreated: srv.dateCreated,
           dateModified: srv.dateModified,
+          properties: Array.isArray(srv.properties) ? srv.properties.map((p: any) => ({
+            name: p.name,
+            value: p.value
+          })) : [],
           tags: Array.isArray(srv.tags) ? srv.tags.map((t: any) => ({
             tagId: t.tagId,
             entityId: t.entityId,
@@ -621,6 +702,49 @@ async function handleGetDbserver(args: any) {
   return await ndbClient.get(`/dbservers/${args.dbserverId}`, params);
 }
 
+async function handleCreateDbserver(args: any) {
+
+  // Step 1: Check and collect missing resources
+  const missingParams = await validateAndCollectMissingParams(args, null, CreateDbserverRequestSchema);
+
+  if (missingParams.length > 0) {
+    // Return a help message with missing parameters and suggestions
+    return {
+      status: 'validation_required',
+      message: 'Some required parameters are missing. Please provide the following:',
+      missingParameters: missingParams,
+      suggestions: await generateSuggestions(args, missingParams),
+    };
+  }
+
+  // Step 2: Fetch engine-specific parameters using timeMachineId or softwareProfileId
+  if (args.timeMachineId) {
+    const timeMachineDetails = await ndbClient.get(`/tms/${args.timeMachineId}`);
+    const databaseEngine = timeMachineDetails.type;
+    args.databaseType = databaseEngine; // Ensure databaseType is set for suggestions   
+  } else if (args.softwareProfileId) {
+    const softwareProfileDetails = await ndbClient.get(`/profiles/${args.softwareProfileId}`);
+    const databaseEngine = softwareProfileDetails.engineType;
+    args.databaseType = databaseEngine; // Ensure databaseType is set for suggestions   
+  } else {
+    throw new McpError(ErrorCode.InvalidParams, 'Either timeMachineId or softwareProfileId must be provided.');
+  }
+
+  // Validate args using the CreateDbserverRequestSchema
+  const result = CreateDbserverRequestSchema.safeParse(args);
+  if (!result.success) {
+    return {
+      status: 'validation_error',
+      errors: result.error.errors
+    };
+  }
+
+  const data = result.data;
+
+  // Make the API call to create the database server
+  return await ndbClient.post('/dbservers/provision', data);
+}
+
 async function handleRegisterDbserver(args: any) {
   const data = {
     vmIp: args.vmIp,
@@ -633,9 +757,6 @@ async function handleRegisterDbserver(args: any) {
   return await ndbClient.post('/dbservers/register', data);
 }
 
-///////////////////////////////////
-// Delete DB Server Handler
-///////////////////////////////////
 async function handleDeleteDbserver(args: any) {
   const data = {
     delete: args.delete || false,
@@ -691,17 +812,27 @@ async function handleGetClone(args: any) {
 }
 
 async function handleCreateClone(args: any) {
-  const data = {
-    name: args.name,
-    description: args.description,
-    snapshotId: args.snapshotId,
-    createDbserver: args.createDbserver !== false,
-    nxClusterId: args.nxClusterId,
-    computeProfileId: args.computeProfileId,
-    networkProfileId: args.networkProfileId,
-    actionArguments: args.actionArguments || []
-  };
-  return await ndbClient.post(`/tms/${args.timeMachineId}/clones`, data);
+  // Step 1: Fetch engine-specific parameters using timeMachineId
+  const timeMachineDetails = await ndbClient.get(`/tms/${args.timeMachineId}`);
+  const databaseEngine = timeMachineDetails.type;
+  args.databaseType = databaseEngine; // Ensure databaseType is set for suggestions
+  const inputFile = await ndbClient.get(`/tms/${args.timeMachineId}/clones/input-file`, {});
+
+  // Step 2: Check and collect missing resources
+  const missingParams = await validateAndCollectMissingParams(args, inputFile, CreateCloneRequestSchema);
+
+  if (missingParams.length > 0) {
+    // Return a help message with missing parameters and suggestions
+    return {
+      status: 'validation_required',
+      message: 'Some required parameters are missing. Please provide the following:',
+      missingParameters: missingParams,
+      suggestions: await generateSuggestions(args, missingParams, { caller: 'handleCreateClone' }),
+    };
+  }
+
+  // Step 3: Execute the clone creation
+  return await ndbClient.post(`/tms/${args.timeMachineId}/clones`, args);
 }
 
 async function handleRefreshClone(args: any) {
@@ -721,9 +852,6 @@ async function handleDeleteClone(args: any) {
   return await ndbClient.delete(`/clones/${args.cloneId}`, data);
 }
 
-///////////////////////////////////
-//   End of Clone tools section  //
-///////////////////////////////////
 
 // Time Machine Management Handlers
 async function handleListTimeMachines(args: any) {
@@ -799,6 +927,80 @@ async function handleResumeTimeMachine(args: any) {
     resetCapability: args.resetCapability || false
   };
   return await ndbClient.patch(`/tms/${args.timeMachineId}/resume`, data);
+}
+
+async function handleUpdateTimeMachine(args: any) {
+  const result = UpdateTimeMachineRequestSchema.safeParse(args);
+  if (!result.success) {
+    return {
+      status: 'validation_error',
+      errors: result.error.errors,
+    };
+  }
+
+  const { timemachine_id, ...data } = result.data;
+  return await ndbClient.patch(`/tms/${timemachine_id}`, data);
+}
+
+// Add Authorized Server to Time Machine
+async function handleAddAuthorizedServer(args: any) {
+  const { timeMachineId, dbserverIds } = args;
+
+  // Validate input
+  if (!timeMachineId || !Array.isArray(dbserverIds) || dbserverIds.length === 0) {
+    throw new Error('Invalid input: timeMachineId and dbserverIds are required.');
+  }
+
+  // Make the API call to add authorized servers
+  return await ndbClient.post(`/tms/${timeMachineId}/dbservers`, dbserverIds);
+}
+
+// Get Authorized Server for Time Machine
+async function handleGetAuthorizedServer(args: any) {
+  const { timeMachineId, usable = false } = args;
+
+  // Validate input
+  if (!timeMachineId) {
+    throw new Error('Invalid input: timeMachineId is required.');
+  }
+
+  // Make the API call to retrieve authorized servers
+  return await ndbClient.get(`/tms/${timeMachineId}/candidate-dbservers`, {
+    usable
+  });
+}
+
+// Add these handlers with the other Time Machine Management Handlers section
+
+async function handleGetTimeMachineAccess(args: any) {
+  const { timeMachineId } = args;
+
+  // Validate input
+  if (!timeMachineId) {
+    throw new Error('Invalid input: timeMachineId is required.');
+  }
+
+  // Make the API call to retrieve cluster access
+  return await ndbClient.get(`/tms/${timeMachineId}/clusters`);
+}
+
+async function handleGrantTimeMachineAccess(args: any) {
+  const { timeMachineId, nxClusterId, slaId } = args;
+
+  // Validate input
+  if (!timeMachineId || !nxClusterId || !slaId) {
+    throw new Error('Invalid input: timeMachineId, nxClusterId, and slaId are required.');
+  }
+
+  // Prepare the request data
+  const data = {
+    nxClusterId,
+    slaId,
+    type: 'OTHER' // Assuming 'OTHER' is a valid type; adjust as necessary
+  };
+
+  // Make the API call to grant cluster access
+  return await ndbClient.post(`/tms/${timeMachineId}/clusters`, data);
 }
 
 // Snapshot Management Handlers

@@ -1,10 +1,20 @@
 # NDB MCP Server
 
-A Model Context Protocol server that enables Claude Desktop and other MCP-compatible AI assistants to manage Nutanix Database Service (NDB) environments through natural language.
+A Model Context Protocol server that enables Claude Desktop and other MCP-compatible AI assistants to manage Nutanix Database Service (NDB) environments through natural language with **custom instructions support**.
 
 Transform complex database operations into simple conversations: *"Create a clone of the sales database for testing"* or *"Show me all databases with backup issues"*.
 
+## 🆕 New in v1.3.0: Custom Instructions Support
+
+**Configure your NDB assistant's behavior:**
+- ✅ **Confirmation prompts** before creation operations
+- ⏸️ **Pause on errors** with user guidance options
+- 📝 **Customizable response styles** (concise, verbose, structured)
+- 🛠️ **Behavioral instructions** via environment variables
+
 ## Quick Start
+
+🚀 **[5-Minute Setup Guide](docs/quick-start.md)** - Get started immediately with presets and examples
 
 ### Prerequisites
 - **Node.js** 18.0.0 or later
@@ -39,12 +49,60 @@ Transform complex database operations into simple conversations: *"Create a clon
    
    **Manual configuration** (if needed):
    ```bash
-   npm run configure         # Interactive configuration wizard
+   npm run configure         # Interactive configuration wizard with custom instructions
    npm run test:connection   # Test NDB connectivity
+   npm run test:configuration # Test configuration validity
    npm run test:mcp         # Test MCP functionality
    ```
 
-## Example Conversations
+## 🛠️ Enhanced Configuration Wizard
+
+The configuration wizard now includes comprehensive setup for custom instructions:
+
+```bash
+npm run configure
+```
+
+### Configuration Features
+
+**🔧 Basic Settings:**
+- NDB connection and authentication
+- SSL verification and timeouts
+- Multi-environment support
+
+**📋 Custom Instructions:**
+- **Preset configurations** for common scenarios (production, development, security, performance)
+- **Industry-specific examples** (financial, healthcare, e-commerce, SaaS)
+- **Database engine preferences** (PostgreSQL, Oracle, MongoDB)
+- **Infrastructure patterns** (microservices, data lakes, edge computing)
+
+**⚙️ Behavior Controls:**
+- **Confirmation settings** for high-impact operations
+- **Error handling** with pause/continue options
+- **Response styles** (concise, verbose, structured)
+
+### Quick Start Examples
+
+**Production Environment:**
+```bash
+npm run configure
+# Choose: production preset
+# Result: Clustered deployments, security focus, confirmation required
+```
+
+**Development Environment:**
+```bash
+npm run configure
+# Choose: development preset  
+# Result: Cost-effective, PostgreSQL preference, minimal confirmations
+```
+
+**Custom Setup:**
+```bash
+npm run configure
+# Choose: custom
+# Add your specific organizational guidelines
+```
 
 🗣️ **"Show me all PostgreSQL databases in production"**
 📋 Lists all PostgreSQL databases with production status and health indicators
@@ -118,26 +176,19 @@ Transform complex database operations into simple conversations: *"Create a clon
    - Data transformations
    - Validation logic
 
-## Project Structure
+## 📚 Documentation
 
-```
-ndb-mcp-server/
-├── src/                     # Source code
-│   ├── index.ts            # Main server entry point
-│   ├── ndb-client.ts       # NDB API client
-│   ├── tools.ts            # MCP tool implementations
-│   ├── types.ts            # TypeScript type definitions
-│   └── utils.ts            # Utility functions
-├── docs/                    # Documentation
-├── examples/                # Usage examples
-├── scripts/                 # Setup and utility scripts
-├── tests/                   # Test files (when implemented)
-├── dist/                    # Compiled JavaScript (build output)
-├── .env.example            # Environment template
-├── package.json            # Dependencies and scripts
-├── tsconfig.json           # TypeScript configuration
-└── README.md               # Project overview
-```
+**📖 Configuration & Setup:**
+- 🚀 [Quick Start Guide](docs/quick-start.md) - 5-minute setup with presets and examples
+- [Configuration Guide](docs/configuration-guide.md) - Advanced configuration and custom instructions
+- [Custom Instructions Examples](docs/custom-instructions-examples.md) - Industry-specific and use case examples
+- [Migration Guide v1.3.0](docs/migration-guide-v1.3.0.md) - Upgrading to v1.3.0 with custom instructions
+- [Custom Instructions API](docs/custom-instructions-api.md) - Technical API reference
+
+**🔧 Technical Reference:**
+- [Complete Setup Guide](docs/setup-and-configuration.md) - Detailed installation, configuration, and security
+- [Tools Reference](docs/tools-reference.md) - Complete documentation of all available tools
+- [Usage Examples](docs/usage-examples.md) - Real-world scenarios and workflows
 
 
 ## Support & Contributing

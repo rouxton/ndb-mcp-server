@@ -10,7 +10,8 @@ export interface NDBConfig {
   token?: string;
   timeout?: number;
   verifySsl?: boolean;
-}
+  customInstructions?: string[];
+  }
 
 // Tool call argument types
 export interface ToolCallArgs {
