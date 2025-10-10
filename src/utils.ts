@@ -2,220 +2,7 @@
  * Utility functions for NDB MCP Server
  */
 
-/**
- * Format response data for display
- */
-export function formatResponse(data: any): string {
-  if (typeof data === 'string') {
-    return data;
-  }
-  
-  if (data === null || data === undefined) {
-    return 'No data returned';
-  }
-  
-  // For arrays, provide summary and detailed view
-  if (Array.isArray(data)) {
-    if (data.length === 0) {
-      return 'No items found';
-    }
-    
-    // Provide summary for large arrays
-    if (data.length > 10) {
-      const summary = `Found ${data.length} items. Showing first 10:\n\n`;
-      const items = data.slice(0, 10).map((item, index) => {
-        if (typeof item === 'object' && item !== null) {
-          return formatObjectSummary(item, index + 1);
-        }
-        return `${index + 1}. ${item}`;
-      }).join('\n');
-      
-      return summary + items + `\n\n... and ${data.length - 10} more items`;
-    }
-    
-    // For smaller arrays, show all items
-    const items = data.map((item, index) => {
-      if (typeof item === 'object' && item !== null) {
-        return formatObjectSummary(item, index + 1);
-      }
-      return `${index + 1}. ${item}`;
-    }).join('\n');
-    
-    return `Found ${data.length} items:\n\n${items}`;
-  }
-  
-  // For objects, format nicely
-  if (typeof data === 'object') {
-    return formatObjectDetailed(data);
-  }
-  
-  return JSON.stringify(data, null, 2);
-}
-
-/**
- * Format object summary for lists
- */
-function formatObjectSummary(obj: any, index?: number): string {
-  const prefix = index ? `${index}. ` : '';
-  
-  // Common patterns for NDB objects
-  if (obj.id && obj.name) {
-    const status = obj.status ? ` (${obj.status})` : '';
-    const type = obj.type ? ` [${obj.type}]` : '';
-    return `${prefix}${obj.name}${type}${status} - ID: ${obj.id}`;
-  }
-  
-  if (obj.name) {
-    const status = obj.status ? ` (${obj.status})` : '';
-    return `${prefix}${obj.name}${status}`;
-  }
-  
-  if (obj.id) {
-    const status = obj.status ? ` (${obj.status})` : '';
-    return `${prefix}ID: ${obj.id}${status}`;
-  }
-  
-  // Fallback to first few fields
-  const keys = Object.keys(obj).slice(0, 3);
-  const summary = keys.map(key => `${key}: ${obj[key]}`).join(', ');
-  return `${prefix}${summary}`;
-}
-
-/**
- * Format object with detailed information
- */
-function formatObjectDetailed(obj: any): string {
-  if (!obj || typeof obj !== 'object') {
-    return String(obj);
-  }
-  
-  // Handle special NDB response structures
-  if (obj.workId && obj.operationId) {
-    return formatTaskResponse(obj);
-  }
-  
-  if (obj.capability && obj.timeMachineId) {
-    return formatTimeMachineCapability(obj);
-  }
-  
-  // Group related fields for better readability
-  const sections = groupObjectFields(obj);
-  
-  let result = '';
-  for (const [sectionName, fields] of Object.entries(sections)) {
-    if (fields.length > 0) {
-      result += `\n${sectionName}:\n`;
-      result += fields.map(([key, value]) => `  ${key}: ${formatValue(value)}`).join('\n');
-      result += '\n';
-    }
-  }
-  
-  return result.trim();
-}
-
-/**
- * Format task/operation response
- */
-function formatTaskResponse(task: any): string {
-  let result = `🔄 Operation: ${task.name || 'Unnamed Operation'}\n`;
-  result += `📋 Work ID: ${task.workId}\n`;
-  result += `🆔 Operation ID: ${task.operationId}\n`;
-  result += `📊 Status: ${task.status || 'Unknown'}\n`;
-  
-  if (task.entityName && task.entityType) {
-    result += `🎯 Target: ${task.entityName} (${task.entityType})\n`;
-  }
-  
-  if (task.message) {
-    result += `💬 Message: ${task.message}\n`;
-  }
-  
-  if (task.associatedOperations && task.associatedOperations.length > 0) {
-    result += `\n🔗 Associated Operations:\n`;
-    task.associatedOperations.forEach((op: any, index: number) => {
-      result += `  ${index + 1}. ${op.name} (${op.status})\n`;
-    });
-  }
-  
-  return result;
-}
-
-/**
- * Format time machine capability response
- */
-function formatTimeMachineCapability(capability: any): string {
-  let result = `⏰ Time Machine Capability\n`;
-  result += `🆔 Time Machine ID: ${capability.timeMachineId}\n`;
-  result += `🌍 Time Zone: ${capability.outputTimeZone || 'UTC'}\n`;
-  result += `📈 Type: ${capability.type || 'Unknown'}\n`;
-  
-  if (capability.logCatchupStartTime) {
-    result += `📅 Log Catchup Start: ${capability.logCatchupStartTime}\n`;
-  }
-  
-  if (capability.overallContinuousRangeEndTime) {
-    result += `📅 Continuous Range End: ${capability.overallContinuousRangeEndTime}\n`;
-  }
-  
-  if (capability.lastContinuousSnapshotTime) {
-    result += `📸 Last Snapshot: ${capability.lastContinuousSnapshotTime}\n`;
-  }
-  
-  if (capability.healWithResetCapability) {
-    result += `🔧 Heal in Progress: Yes\n`;
-  }
-  
-  if (capability.capability && Array.isArray(capability.capability)) {
-    result += `\n📊 Recovery Capability (${capability.capability.length} periods):\n`;
-    capability.capability.forEach((period: any, index: number) => {
-      if (period.snapshots && period.snapshots.length > 0) {
-        result += `  Period ${index + 1}: ${period.snapshots.length} snapshots\n`;
-      }
-    });
-  }
-  
-  return result;
-}
-
-/**
- * Group object fields into logical sections
- */
-function groupObjectFields(obj: any): Record<string, [string, any][]> {
-  const sections: Record<string, [string, any][]> = {
-    'Basic Information': [],
-    'Status & Timestamps': [],
-    'Configuration': [],
-    'Relationships': [],
-    'Metadata': [],
-    'Other': []
-  };
-  
-  const basicFields = ['id', 'name', 'description', 'type', 'databaseType', 'engineType'];
-  const statusFields = ['status', 'state', 'dateCreated', 'dateModified', 'dateSubmitted', 'startTime', 'endTime'];
-  const configFields = ['clustered', 'clone', 'eraCreated', 'systemProfile', 'version', 'size'];
-  const relationshipFields = ['ownerId', 'nxClusterId', 'timeMachineId', 'dbserverId', 'parentId'];
-  const metadataFields = ['tags', 'properties', 'info', 'metadata'];
-  
-  for (const [key, value] of Object.entries(obj)) {
-    if (basicFields.includes(key)) {
-      sections['Basic Information'].push([key, value]);
-    } else if (statusFields.includes(key)) {
-      sections['Status & Timestamps'].push([key, value]);
-    } else if (configFields.includes(key)) {
-      sections['Configuration'].push([key, value]);
-    } else if (relationshipFields.includes(key)) {
-      sections['Relationships'].push([key, value]);
-    } else if (metadataFields.includes(key)) {
-      sections['Metadata'].push([key, value]);
-    } else {
-      sections['Other'].push([key, value]);
-    }
-  }
-  
-  return sections;
-}
-
-/**
+ /**
  * Format individual values appropriately
  */
 function formatValue(value: any): string {
@@ -385,104 +172,133 @@ export function extractErrorMessage(error: any): string {
  * @param {string} value - Comma-separated list of values (e.g. "*prod*,>=2,true")
  * @returns {Array} Filtered array
  */
+function matchNested(item: any, path: string[], value: string): boolean {
+  if (path.length === 0) return false;
+  const key = path[0];
+  const rest = path.slice(1);
+  if (Array.isArray(item)) {
+    // If current item is array, match any element recursively
+    return item.some((el) => matchNested(el, path, value));
+  }
+  // Special handling for properties.<propertyName> and tags.<tagName>
+  if ((key === 'properties' || key === 'tags') && rest.length > 0) {
+    const nameKey = key === 'properties' ? 'name' : 'tagName';
+    const nameToFind = rest[0];
+    const valuePath = rest.slice(1);
+    if (!Array.isArray(item[key])) return false;
+    return item[key].some((obj: any) => {
+      if (!obj[nameKey] || obj[nameKey].toLowerCase() !== nameToFind.toLowerCase()) return false;
+      if (valuePath.length === 0) {
+        // Compare value property
+        const objVal = obj.value;
+        const orValues = value.split('|').map(v => v.trim());
+        return orValues.some(orVal => {
+          if (orVal.startsWith('!')) return String(objVal) !== orVal.substring(1);
+          if (orVal.startsWith('>=')) return objVal >= orVal.substring(2);
+          if (orVal.startsWith('<=')) return objVal <= orVal.substring(2);
+          if (orVal.startsWith('>')) return objVal > orVal.substring(1);
+          if (orVal.startsWith('<')) return objVal < orVal.substring(1);
+          if (orVal.startsWith('*') && orVal.endsWith('*')) {
+            const search = orVal.slice(1, -1).toLowerCase();
+            return String(objVal).toLowerCase().includes(search);
+          }
+          return String(objVal) === orVal;
+        });
+      } else {
+        // Continue recursion for deeper property
+        return matchNested(obj, valuePath, value);
+      }
+    });
+  }
+  // Array length filtering: e.g. versions.length, databases.length
+  if ((rest.length === 1 && rest[0] === 'length' && Array.isArray(item[key])) || (rest.length === 0 && Array.isArray(item[key]))) {
+    const count = item[key].length;
+    const orValues = value.split('|').map(v => v.trim());
+    return orValues.some(orVal => {
+      if (orVal.startsWith('>=')) return count >= Number(orVal.substring(2));
+      if (orVal.startsWith('<=')) return count <= Number(orVal.substring(2));
+      if (orVal.startsWith('>')) return count > Number(orVal.substring(1));
+      if (orVal.startsWith('<')) return count < Number(orVal.substring(1));
+      if (orVal.startsWith('=')) return count === Number(orVal.substring(1));
+      return count === Number(orVal);
+    });
+  }
+  if (rest.length === 0) {
+    // Last segment: match value
+    const itemVal = item?.[key];
+    // OR operator support
+    const orValues = value.split('|').map(v => v.trim());
+    return orValues.some(orVal => {
+      if (orVal.startsWith('!')) return String(itemVal) !== orVal.substring(1);
+      if (orVal.startsWith('>=')) return itemVal >= orVal.substring(2);
+      if (orVal.startsWith('<=')) return itemVal <= orVal.substring(2);
+      if (orVal.startsWith('>')) return itemVal > orVal.substring(1);
+      if (orVal.startsWith('<')) return itemVal < orVal.substring(1);
+      if (orVal.startsWith('*') && orVal.endsWith('*')) {
+        const search = orVal.slice(1, -1).toLowerCase();
+        return String(itemVal).toLowerCase().includes(search);
+      }
+      return String(itemVal) === orVal;
+    });
+  } else {
+    // Not last segment: recurse
+    return matchNested(item?.[key], rest, value);
+  }
+}
+
 export function advancedFilter(arr: any[], valueType?: string, value?: string): any[] {
   if (!Array.isArray(arr) || !valueType || !value) return arr;
   const keys = valueType.split(',').map((k: string) => k.trim());
   const values = value.split(',').map((v: string) => v.trim());
-  return arr.filter((item: any) =>
-    keys.every((key: string, idx: number) => {
-      const val = values[idx];
-      // Special case: properties.<propertyName> means search in properties array for name=<propertyName> and compare value
-      if (key.startsWith('properties.') && key.split('.').length === 2) {
-        const propName = key.split('.')[1];
-        if (!Array.isArray(item.properties)) return false;
-        return item.properties.some((prop: any) => {
-          if (!prop.name || prop.name.toLowerCase() !== propName.toLowerCase()) return false;
-          const propVal = prop.value;
-          if (val.startsWith('!')) return String(propVal) !== val.substring(1);
-          if (val.startsWith('>=')) return propVal >= val.substring(2);
-          if (val.startsWith('<=')) return propVal <= val.substring(2);
-          if (val.startsWith('>')) return propVal > val.substring(1);
-          if (val.startsWith('<')) return propVal < val.substring(1);
-          if (val.startsWith('*') && val.endsWith('*')) {
-            const search = val.slice(1, -1).toLowerCase();
-            return String(propVal).toLowerCase().includes(search);
+  return arr
+    .map((item: any) => {
+      let keep = true;
+      let newItem = { ...item };
+      keys.forEach((key: string, idx: number) => {
+        const val = values[idx];
+        // Multi-level nested filtering: dot notation
+        if (key.includes('.')) {
+          const path = key.split('.');
+          // If the first segment is an array property, prune it
+          if (Array.isArray(item[path[0]])) {
+            const filteredArr = item[path[0]].filter((el: any) => matchNested(el, path.slice(1), val));
+            newItem[path[0]] = filteredArr;
+            if (filteredArr.length === 0) keep = false;
+          } else {
+            // If not an array, just match as before
+            if (!matchNested(item, path, val)) keep = false;
           }
-          return String(propVal) === val;
-        });
-      }
-      // Special case: tags.<tagName> means search in tags array for tagName=<tagName> and compare value
-      if (key.startsWith('tags.') && key.split('.').length === 2) {
-        const tagName = key.split('.')[1];
-        if (!Array.isArray(item.tags)) return false;
-        return item.tags.some((tag: any) => {
-          if (!tag.tagName || tag.tagName.toLowerCase() !== tagName.toLowerCase()) return false;
-          const tagVal = tag.value;
-          if (val.startsWith('!')) return String(tagVal) !== val.substring(1);
-          if (val.startsWith('>=')) return tagVal >= val.substring(2);
-          if (val.startsWith('<=')) return tagVal <= val.substring(2);
-          if (val.startsWith('>')) return tagVal > val.substring(1);
-          if (val.startsWith('<')) return tagVal < val.substring(1);
-          if (val.startsWith('*') && val.endsWith('*')) {
-            const search = val.slice(1, -1).toLowerCase();
-            return String(tagVal).toLowerCase().includes(search);
+        } else {
+          // OR operator support: split by '|', match if any value matches
+          const orValues = val.split('|').map(v => v.trim());
+          if (Array.isArray(item[key])) {
+            const count = item[key].length;
+            if (!orValues.some(orVal => {
+              if (orVal.startsWith('>=')) return count >= Number(orVal.substring(2));
+              if (orVal.startsWith('<=')) return count <= Number(orVal.substring(2));
+              if (orVal.startsWith('>')) return count > Number(orVal.substring(1));
+              if (orVal.startsWith('<')) return count < Number(orVal.substring(1));
+              if (orVal.startsWith('=')) return count === Number(orVal.substring(1));
+              return count === Number(orVal);
+            })) keep = false;
+          } else {
+            const itemVal = item[key];
+            if (!orValues.some(orVal => {
+              if (orVal.startsWith('!')) return String(itemVal) !== orVal.substring(1);
+              if (orVal.startsWith('>=')) return itemVal >= orVal.substring(2);
+              if (orVal.startsWith('<=')) return itemVal <= orVal.substring(2);
+              if (orVal.startsWith('>')) return itemVal > orVal.substring(1);
+              if (orVal.startsWith('<')) return itemVal < orVal.substring(1);
+              if (orVal.startsWith('*') && orVal.endsWith('*')) {
+                const search = orVal.slice(1, -1).toLowerCase();
+                return String(itemVal).toLowerCase().includes(search);
+              }
+              return String(itemVal) === orVal;
+            })) keep = false;
           }
-          return String(tagVal) === val;
-        });
-      }
-      // Nested filter for arrays (e.g. versions.*, databases.*)
-      if (key.includes('.')) {
-        const [arrayProp, ...rest] = key.split('.');
-        const nestedKey = rest.join('.');
-        const nestedArr = item[arrayProp];
-        if (!Array.isArray(nestedArr)) return false;
-        // Filter on array length
-        if (nestedKey === '' || nestedKey === 'length') {
-          const count = nestedArr.length;
-          if (val.startsWith('>=')) return count >= Number(val.substring(2));
-          if (val.startsWith('<=')) return count <= Number(val.substring(2));
-          if (val.startsWith('>')) return count > Number(val.substring(1));
-          if (val.startsWith('<')) return count < Number(val.substring(1));
-          if (val.startsWith('=')) return count === Number(val.substring(1));
-          return count === Number(val);
         }
-        // Otherwise, filter on a property of at least one nested object
-        return nestedArr.some((nested: any) => {
-          if (val.startsWith('!')) return String(nested[nestedKey]) !== val.substring(1);
-          if (val.startsWith('>=')) return nested[nestedKey] >= val.substring(2);
-          if (val.startsWith('<=')) return nested[nestedKey] <= val.substring(2);
-          if (val.startsWith('>')) return nested[nestedKey] > val.substring(1);
-          if (val.startsWith('<')) return nested[nestedKey] < val.substring(1);
-          if (val.startsWith('*') && val.endsWith('*')) {
-            const search = val.slice(1, -1).toLowerCase();
-            return String(nested[nestedKey]).toLowerCase().includes(search);
-          }
-          return String(nested[nestedKey]) === val;
-        });
-      } else {
-        // Support filtering on array length with just the array property name (e.g. databases, versions)
-        if (Array.isArray(item[key])) {
-          const count = item[key].length;
-          if (val.startsWith('>=')) return count >= Number(val.substring(2));
-          if (val.startsWith('<=')) return count <= Number(val.substring(2));
-          if (val.startsWith('>')) return count > Number(val.substring(1));
-          if (val.startsWith('<')) return count < Number(val.substring(1));
-          if (val.startsWith('=')) return count === Number(val.substring(1));
-          return count === Number(val);
-        }
-        // Standard property
-        const itemVal = item[key];
-        if (val.startsWith('!')) return String(itemVal) !== val.substring(1);
-        if (val.startsWith('>=')) return itemVal >= val.substring(2);
-        if (val.startsWith('<=')) return itemVal <= val.substring(2);
-        if (val.startsWith('>')) return itemVal > val.substring(1);
-        if (val.startsWith('<')) return itemVal < val.substring(1);
-        if (val.startsWith('*') && val.endsWith('*')) {
-          const search = val.slice(1, -1).toLowerCase();
-          return String(itemVal).toLowerCase().includes(search);
-        }
-        return String(itemVal) === val;
-      }
+      });
+      return keep ? newItem : null;
     })
-  );
+    .filter(Boolean);
 }

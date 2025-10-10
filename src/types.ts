@@ -91,10 +91,8 @@ export interface ProvisionDatabaseRequest {
   nxClusterId: string;
   sshPublicKey: string;
   clustered: boolean;
-  nodes: DatabaseNode[];
+  nodes: Node[];
   autoTuneStagingDrive?: boolean;
-  slaId?: string;
-  skipValidation?: boolean;
 }
 
 export interface RegisterDatabaseRequest {
@@ -137,12 +135,21 @@ export interface DeregisterDatabaseRequest {
 export interface TimeMachineInfo {
   name: string;
   description?: string;
-  slaId?: string;
-  schedule?: Schedule;
+  slaDetails: slaDetails;
+  schedule: Schedule;
   tags?: Tag[];
-  autoTuneLogDrive?: boolean;
+  autoTuneLogDrive: boolean;
 }
 
+export interface slaDetails {
+  primarySla: Sla;  
+}
+
+export interface Sla {
+  slaId: string;
+  nxClusterIds: string[];
+}
+  
 export interface Schedule {
   snapshotTimeOfDay?: SnapshotTimeOfDay;
   continuousSchedule?: ContinuousSchedule;
@@ -193,12 +200,7 @@ export interface Node {
   networkProfileId?: string;
   newDbServerTimeZone?: string;
   nxClusterId?: string;
-  properties?: ActionArgument[];
-}
-
-export interface DatabaseNode {
-  vmName: string;
-  properties: any[];
+  properties: ActionArgument[];
 }
 
 // Clone interfaces
@@ -260,6 +262,14 @@ export interface RegisterDBServerRequest {
 export interface UpdateDBServerRequest {
   description?: string;
   tags?: Tag[];
+}
+
+export interface DeleteDBServerRequest {
+  delete?: boolean; // If true, deletes the dbserver VM from the cluster.
+  remove?: boolean; // If true, cleans up the dbserver infrastructure.
+  softRemove: false; // Always set to false (no soft removal)
+  deleteVgs: true;   // Always set to true (delete volume groups)
+  deleteVmSnapshots: true; // Always set to true (delete VM snapshots)
 }
 
 // Snapshot interfaces
@@ -495,4 +505,14 @@ export interface ERAAlert {
   acknowledged: boolean;
   dateAcknowledged?: string;
   notified: boolean;
+}
+
+export interface CurrentUser {
+  id: string;
+  username: string;
+  email?: string;
+  isExternalAuth?: boolean;
+  passwordExpired?: boolean;
+  roles?: string[];
+  // Add any other fields returned by /users/me as needed
 }

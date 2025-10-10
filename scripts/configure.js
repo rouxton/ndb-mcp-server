@@ -65,6 +65,15 @@ function ask(question, defaultValue, { mask = false } = {}) {
   });
 }
 
+// Ensure all values are unquoted when reading from the .env file
+function unquoteEnvValue(value) {
+  if ((value.startsWith('"') && value.endsWith('"')) || (value.startsWith("'") && value.endsWith("'"))) {
+    return value.slice(1, -1);
+  }
+  return value;
+}
+
+// Update the readEnv function to unquote values
 function readEnv(envPath) {
   if (!fs.existsSync(envPath)) return {};
   const lines = fs.readFileSync(envPath, 'utf-8').split('\n');
@@ -72,7 +81,7 @@ function readEnv(envPath) {
   for (const line of lines) {
     if (line.trim() && !line.startsWith('#')) {
       const [k, ...v] = line.split('=');
-      env[k.trim()] = v.join('=').trim();
+      env[k.trim()] = unquoteEnvValue(v.join('=').trim());
     }
   }
   return env;
@@ -122,10 +131,11 @@ async function main() {
   // Use the rest of the logic as before, but with ENV_PATH
   const current = readEnv(ENV_PATH);
   console.log('--- NDB MCP Server Configuration ---');
-  const baseUrl = await ask('NDB Base URL (e.g. https://ndb.example.com:443)', current.NDB_BASE_URL);
-  const verifySSL = (await ask('Verify SSL certificate? (yes/no)', current.NDB_VERIFY_SSL === 'false' ? 'no' : 'yes')).toLowerCase() === 'yes';
-  const authType = await ask('Authentication type (basic/token)', current.NDB_AUTH_TYPE || 'basic');
-  const username = await ask('NDB Username', current.NDB_USERNAME);
+  // Ensure default values are unquoted before displaying in prompts
+  const baseUrl = await ask('NDB Base URL (e.g. https://ndb.example.com:443)', unquoteEnvValue(current.NDB_BASE_URL));
+  const verifySSL = (await ask('Verify SSL certificate? (yes/no)', unquoteEnvValue(current.NDB_VERIFY_SSL) === 'false' ? 'no' : 'yes')).toLowerCase() === 'yes';
+  const authType = await ask('Authentication type (basic/token)', unquoteEnvValue(current.NDB_AUTH_TYPE || 'basic'));
+  const username = await ask('NDB Username', unquoteEnvValue(current.NDB_USERNAME));
   const password = readlineSync.question('NDB Password: ', { hideEchoBack: true });
   let token = '';
   if (authType === 'token') {
@@ -138,12 +148,17 @@ async function main() {
       process.exit(1);
     }
   }
-  // Compose .env
+  // Ensure all values are quoted in the .env file
+  function quoteEnvValue(value) {
+    return `"${value.replace(/"/g, '\\"')}"`;
+  }
+
+  // Compose .env with quoted values
   const env = [
-    `NDB_BASE_URL=${baseUrl}`,
-    `NDB_VERIFY_SSL=${verifySSL}`,
-    authType === 'token' ? `NDB_TOKEN=${token}` : `NDB_USERNAME=${username}`,
-    authType === 'token' ? '' : `NDB_PASSWORD=${password}`
+    `NDB_BASE_URL=${quoteEnvValue(baseUrl)}`,
+    `NDB_VERIFY_SSL=${quoteEnvValue(verifySSL.toString())}`,
+    authType === 'token' ? `NDB_TOKEN=${quoteEnvValue(token)}` : `NDB_USERNAME=${quoteEnvValue(username)}`,
+    authType === 'token' ? '' : `NDB_PASSWORD=${quoteEnvValue(password)}`
   ].filter(Boolean).join('\n');
   fs.writeFileSync(ENV_PATH, env + '\n');
   console.log(`${envFile} file written to ${ENV_PATH}`);

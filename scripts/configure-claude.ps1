@@ -106,6 +106,11 @@ function Set-ClaudeDesktopConfig {
         Write-Warning "No .env file found, configuration may be incomplete"
     }
     
+    # Ensure all environment variables are written without extra quotes
+    foreach ($key in $envVars.Keys) {
+        $envVars[$key] = $envVars[$key] -replace '^"|"$', ''
+    }
+    
     # Configure NDB MCP server
     $config.mcpServers.ndb = @{
         command = "node"

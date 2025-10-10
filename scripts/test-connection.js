@@ -59,8 +59,8 @@ function loadConfig(envName = '') {
       const [key, ...valueParts] = line.split('=');
       if (key && valueParts.length) {
         const value = valueParts.join('=').trim();
-        // Remove quotes if present
-        const cleanValue = value.replace(/^\"|\"$/g, '');
+        // Remove single or double quotes if present
+        const cleanValue = value.replace(/^['"]|['"]$/g, '');
         process.env[key.trim()] = cleanValue;
       }
     });

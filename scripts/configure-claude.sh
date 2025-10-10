@@ -111,6 +111,11 @@ try {
         });
     }
     
+    // Ensure all environment variables are written without extra quotes
+    Object.keys(envVars).forEach(key => {
+        envVars[key] = envVars[key].replace(/^"|"$/g, '');
+    });
+    
     config.mcpServers.ndb = {
         command: "node",
         args: [path.join(projectPath, "dist", "index.js")],

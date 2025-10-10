@@ -2,6 +2,17 @@
  * MCP Tools definitions for NDB operations
  */
 
+import { zodToJsonSchema } from 'zod-to-json-schema';
+import { ProvisionDatabaseRequestSchema } from './schemas.js';
+
+// Generate the full schema
+const fullProvisionDatabaseInputSchema = zodToJsonSchema(ProvisionDatabaseRequestSchema);
+// Clone and override required fields for tool input
+const provisionDatabaseInputSchema = {
+  ...fullProvisionDatabaseInputSchema,
+  required: ['databaseType', 'name']
+};
+
 export const tools = [
   ////////////////////////
   // Database Management
@@ -108,43 +119,17 @@ inputSchema: {
     }
   },
   {
-    name: 'get_provision_inputs',
-    description: `Get required and optional parameters for provisioning a specific database engine type. Returns metadata about all configuration options including descriptions, default values, and validation requirements.
-
-    **Supported Database Engines:**
-    - **postgres_database**: PostgreSQL (versions 10+)
-    - **oracle_database**: Oracle Database (11g, 12c, 18c, 19c)
-    - **sqlserver_database**: Microsoft SQL Server (2014+)
-    - **mysql_database**: MySQL (5.7+)
-    - **mariadb_database**: MariaDB (10.x)
-    - **saphana_database**: SAP HANA
-    - **mongodb_database**: MongoDB (4.0+)
-
-    **Use this tool before provision_database to understand required parameters for each engine type.**`,
-    inputSchema: {
-      type: 'object',
-      properties: {
-        databaseEngine: {
-          type: 'string',
-          description: 'Database engine type to get provisioning parameters for',
-          enum: ['oracle_database', 'postgres_database', 'sqlserver_database', 'mariadb_database', 'mysql_database', 'saphana_database', 'mongodb_database']
-        }
-      },
-      required: ['databaseEngine']
-    }
-  },
-  {
     name: 'provision_database',
-    description: `Provision a new database instance using NDB with intelligent parameter validation and guided configuration. Creates a database with associated time machine for backups and recovery.
+    description: `Provision a new database instance using NDB with intelligent parameter validation and guided configuration. Creates a database with associated time machine for backups and recovery, and the underlying db server or db cluster if specified.
 
     **Key Features:**
-    - Automatic parameter validation and suggestions for missing required fields
+    - Automatic parameter validation and suggestions for missing required fields (suggest default values where applicable)
     - Support for both standalone and clustered deployments
     - Integrated time machine creation for data protection
     - Flexible profile assignment (software, compute, network, database parameter)
 
     **Common Configuration Patterns:**
-    - **Quick Start**: Provide only databaseType and name - other parameters will be suggested
+    - **Quick Start**: Provide only databaseType and name, and overall goals (create DB server or not, want to create HA configuration or not) - other parameters will be suggested
     - **Production**: Specify all profiles, cluster settings, and SLA requirements
     - **Development**: Use default profiles with minimal configuration
 
@@ -154,116 +139,18 @@ inputSchema: {
     - **Network Profile**: Network settings and VLAN assignment
     - **Database Parameter Profile**: Engine-specific tuning parameters
 
-    **Time Machine**: Automatically created for backup and recovery capabilities.`,
-    inputSchema: {
-      type: 'object',
-      properties: {
-        databaseType: {
-          type: 'string',
-          description: 'Database engine type to provision',
-          enum: ['oracle_database', 'postgres_database', 'sqlserver_database', 'mariadb_database', 'mysql_database', 'saphana_database', 'mongodb_database']
-        },
-        name: {
-          type: 'string',
-          description: 'Database instance name (will be visible in NDB interface)'
-        },
-        databaseDescription: {
-          type: 'string',
-          description: 'Database description for identification and documentation (optional)'
-        },
-        softwareProfileId: {
-          type: 'string',
-          description: 'Software profile ID defining database version and base configuration (will be suggested if not provided)'
-        },
-        softwareProfileVersionId: {
-          type: 'string', 
-          description: 'Software profile version ID for specific database version (will be suggested if not provided)'
-        },
-        computeProfileId: {
-          type: 'string',
-          description: 'Compute profile ID defining CPU, memory, and storage resources (will be suggested if not provided)'
-        },
-        networkProfileId: {
-          type: 'string',
-          description: 'Network profile ID defining VLAN and network configuration (will be suggested if not provided)'
-        },
-        dbParameterProfileId: {
-          type: 'string',
-          description: 'Database parameter profile ID for engine-specific tuning (will be suggested if not provided)'
-        },
-        nxClusterId: {
-          type: 'string',
-          description: 'Nutanix cluster ID where database will be deployed (will be suggested if not provided)'
-        },
-        newDbServerTimeZone: {
-          type: 'string',
-          description: 'Database server timezone (e.g. \"UTC\", \"America/New_York\", \"Europe/London\") - optional'
-        },
-        createDbserver: {
-          type: 'boolean',
-          description: 'Create new database server VM for this database (true) or use existing server (false)',
-          default: true
-        },
-        nodeCount: {
-          type: 'integer',
-          description: 'Number of nodes for clustered deployment (1 for standalone)',
-          default: 1
-        },
-        clustered: {
-          type: 'boolean',  
-          description: 'Deploy as clustered database for high availability (requires nodeCount > 1)',
-          default: false
-        },
-        sshPublicKey: {
-          type: 'string',
-          description: 'SSH public key for server access and administration (optional)'
-        },
-        autoTuneStaging_drive: {
-          type: 'boolean',
-          description: 'Enable automatic staging drive optimization (recommended for most deployments)',
-          default: false
-        },
-        nodes: {
-          type: 'array',
-          description: 'Node configuration for multi-node clustered deployments (required for clustered=true)',
-          items: {
-            type: 'object',
-            properties: {
-              vmName: { type: 'string' },
-              properties: { 
-                type: 'array',
-                items: { type: 'object' }
-              }
-            }
-          }
-        },
-        slaId: {
-          type: 'string',
-          description: 'SLA ID for backup and retention policies (optional - default SLA will be used)'
-        },
-        timeMachineInfo: {
-          type: 'object',
-          description: 'Time machine configuration for backup and recovery policies (optional - defaults will be applied)'
-        },
-        actionArguments: {
-          type: 'array',
-          description: 'Engine-specific configuration parameters (use get_provision_inputs to see available options for each database type)',
-          items: {
-            type: 'object',
-            properties: {
-              name: { type: 'string' },
-              value: { type: 'string' }
-            }
-          }
-        },
-        skipValidation: {
-          type: 'boolean',
-          description: 'Skip parameter validation and proceed directly with provided values (use with caution)',
-          default: false
-        }
-      },
-      required: ['databaseType', 'name']
-    }
+    **Time Machine**: Automatically created for backup and recovery capabilities.
+
+    **Instructions**
+    - Follow the prompts to provide the necessary information for provisioning the database.
+    - Use this tool in first intention as it will provide suggestions for missing parameters. Do not try to get profiles or other settings on your own.
+    - Review the suggested default values and modify them as needed. For passwords, always ask for confirmation/validation.
+    - Use the **Test Mode** option to preview the API request without making changes.
+
+    **Test Mode:**
+    - Set testMode=true to return the JSON payload that would be sent to the API, without actually provisioning the database. Useful for debugging, validation, and previewing the request.
+    `,
+    inputSchema: provisionDatabaseInputSchema
   },
   {
     name: 'register_database',
@@ -273,7 +160,7 @@ inputSchema: {
       properties: {
         databaseType: {
           type: 'string',
-          enum: ['oracle_database', 'postgres_database', 'sqlserver_database', 'mariadb_database', 'mysql_database', 'saphana_database', 'mongodb_database']
+          description: 'Database engine type (e.g. postgres_database, oracle_database, etc.)'
         },
         databaseName: {
           type: 'string',
@@ -337,7 +224,7 @@ inputSchema: {
   },
   {
     name: 'deregister_database',
-    description: 'Deregister a database from NDB',
+    description: 'Deregister a database from NDB which means the database will no longer be managed by NDB. This does not delete the database from the dbserver, but removes it from NDB management. Use delete=true to also delete the database from the dbserver.',
     inputSchema: {
       type: 'object',
       properties: {
@@ -496,6 +383,38 @@ inputSchema: {
         }
       },
       required: ['vmIp', 'nxClusterUuid', 'databaseType', 'username', 'password']
+    }
+  },
+  {
+    name: 'delete_dbserver',
+    description: `Deregister (delete) a database server from NDB. This operation removes the dbserver and optionally its associated VM on the infrastructure. If the request does not specifically ask for the dbserver VM to be deleted, it will only remove the dbserver from NDB management.
+    
+    **Parameters:**
+    - delete: If true, deletes the dbserver VM from the cluster. Technically, delete will always be set to true so that the DBServer is removed from NDB.
+    - remove: If true, delete the dbserver VM from the infrastructure.
+
+    **Behavior:**
+    - Always sets softRemove to false (no soft removal).
+    - Always sets deleteVgs and deleteVmSnapshots to true.
+
+    **API:** DELETE /dbservers/{dbserverId}`,
+    inputSchema: {
+      type: 'object',
+      properties: {
+        dbserverId: {
+          type: 'string',
+          description: 'ID of the Database Server to deregister.'
+        },
+        delete: {
+          type: 'boolean',
+          description: 'If true, deletes the dbserver VM from the cluster.'
+        },
+        remove: {
+          type: 'boolean',
+          description: 'If true, cleans up the dbserver from NDB.'
+        }
+      },
+      required: ['dbserverId']
     }
   },
 
@@ -1252,6 +1171,52 @@ These parameters are sent directly to the NDB API to reduce the result set befor
         }
       },
       required: ['userId']
+    }
+  },
+  {
+    name: 'list_roles',
+    description: `List roles tool: calls /roles endpoint and returns an array of role objects.
+
+    **Returned Information:**
+    - id: string
+    - name: string
+    - description: string
+    - dateCreated: string
+    - dateModified: string
+    - createdBy: string
+    - systemRole: boolean
+    - internalRole: boolean
+    - privileges: string[]
+
+    **Use Case:**
+    - Retrieve all roles assigned to users in the system.
+    `,
+    inputSchema: {
+      type: 'object',
+      properties: {}
+    }
+  },
+  {
+    name: 'get_current_user',
+    description: `Get the current authenticated NDB user. Returns user details for the account associated with the current authentication context (API token or username/password).
+    
+    **Returned fields:**
+    - id: User ID
+    - username: Login name
+    - email: Email address (if available)
+    - isExternalAuth: True if authenticated via external directory (e.g., Active Directory)
+    - passwordExpired: True if password is expired
+    - roles: Array of assigned roles (uuid), should be used with list_roles tools to get the role name
+    
+    **Use Cases:**
+    - Identify the current user context for audit or troubleshooting
+    - Display user information in UI or logs
+    - Validate authentication and permissions
+    `,
+    inputSchema: {
+      type: 'object',
+      properties: {},
+      required: []
     }
   }
 ];

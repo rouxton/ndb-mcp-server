@@ -7,6 +7,8 @@
 import axios, { AxiosInstance, AxiosRequestConfig } from 'axios';
 import https from 'https';
 import type { NDBConfig } from './types.js';
+import fs from 'fs';
+import path from 'path';
 
 export class NDBClient {
   private client: AxiosInstance;
@@ -164,4 +166,33 @@ export function createNDBClient(): NDBClient {
   } else {
     throw new Error('Missing required environment variables: NDB_TOKEN or (NDB_USERNAME and NDB_PASSWORD)');
   }
+}
+
+/**
+ * Get NDB authentication configuration from .env file
+ */
+function parseEnvValue(value: string): string {
+  // Remove surrounding quotes if present
+  if ((value.startsWith('"') && value.endsWith('"')) || (value.startsWith("'") && value.endsWith("'"))) {
+    return value.slice(1, -1);
+  }
+  return value;
+}
+
+export function getNdbAuthConfig() {
+  const envPath = path.resolve(process.cwd(), '.env');
+  if (!fs.existsSync(envPath)) return {};
+  const lines = fs.readFileSync(envPath, 'utf-8').split('\n');
+  const env: Record<string, string> = {};
+  for (const line of lines) {
+    if (line.trim() && !line.startsWith('#')) {
+      const [k, ...v] = line.split('=');
+      env[k.trim()] = parseEnvValue(v.join('=').trim());
+    }
+  }
+  return {
+    token: env.NDB_TOKEN,
+    username: env.NDB_USERNAME,
+    password: env.NDB_PASSWORD
+  };
 }
