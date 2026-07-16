@@ -89,8 +89,10 @@ server.setRequestHandler(InitializeRequestSchema, async (request) => {
     - Always check all the tools available and use the most efficient one, i.e. the one(s) that could retrieve the right information with the minimum effort (time and resources like tokens).
     - **CRITICAL** : When an error occurs, always get back to the user and ask for instruction, never try to solve it by yourself, the problem might be caused by a recent change in the API so you won't fix it alone.
     - If you need to make changes to the request, explain the changes to the user and ask for confirmation before proceeding.
-    - Follow any custom instructions provided in the systemPrompt field of responses.    
-    - When a password or sensitive information is required, always ask the user to provide it and generate one only if he askes for it     
+    - Follow any custom instructions listed below.
+    - When a password or sensitive information is required, always ask the user to provide it and generate one only if he askes for it
+
+    ${generateSystemPrompt(customInstructionsConfig)}
     `,
     }
   };
@@ -108,15 +110,13 @@ server.setRequestHandler(CallToolRequestSchema, async (request) => {
   try {
     // Execute the tool and get its response
     const result = await handleToolCall(name, args as ToolCallArgs);
-    
-    // Return the tool result with system prompt
+
+    // Return the tool result (compact JSON to minimize token usage;
+    // custom instructions are advertised once, in the initialize response, not repeated per call)
     return {
       content: [{
         type: "text",
-        text: JSON.stringify({
-          ...result,
-          systemPrompt: generateSystemPrompt(customInstructionsConfig)
-        }, null, 2)
+        text: JSON.stringify(result)
       }]
     };
   } catch (error) {
@@ -126,15 +126,15 @@ server.setRequestHandler(CallToolRequestSchema, async (request) => {
     const errorMessage = error instanceof Error ? error.message : 'Unknown error occurred';
     const statusCode = (error as any).response?.status;
     const responseData = (error as any).response?.data;
-    
+
     let detailedError = `NDB API Error: ${errorMessage}`;
     if (statusCode) {
       detailedError += ` (HTTP ${statusCode})`;
     }
     if (responseData) {
-      detailedError += `\nResponse: ${JSON.stringify(responseData, null, 2)}`;
+      detailedError += `\nResponse: ${JSON.stringify(responseData)}`;
     }
-    // Return error with system prompt
+    // Return error
     return {
       content: [{
         type: "text",
@@ -142,9 +142,8 @@ server.setRequestHandler(CallToolRequestSchema, async (request) => {
           status: 'error',
           message: errorMessage,
           details: detailedError,
-          timestamp: new Date().toISOString(),
-          systemPrompt: generateSystemPrompt(customInstructionsConfig)
-        }, null, 2)
+          timestamp: new Date().toISOString()
+        })
       }]
     };
   }
