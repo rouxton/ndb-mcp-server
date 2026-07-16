@@ -793,7 +793,8 @@ async function handleListDbservers(args: any) {
             tagName: t.tagName
           })) : []
         };
-        if (args.loadDatabases !== false || args.loadClones !== false) {
+        // Only include the (potentially large) nested databases array when explicitly requested
+        if (args.loadDatabases === true || args.loadClones === true) {
           mapped.databases = Array.isArray(srv.databases)
             ? srv.databases.map((db: any) => ({
                 id: db.id,
@@ -1141,7 +1142,7 @@ async function handleAddAuthorizedServer(args: any) {
 
   // Validate input
   if (!timeMachineId || !Array.isArray(dbserverIds) || dbserverIds.length === 0) {
-    throw new Error('Invalid input: timeMachineId and dbserverIds are required.');
+    throw new McpError(ErrorCode.InvalidParams, 'Invalid input: timeMachineId and dbserverIds are required.');
   }
 
   // Make the API call to add authorized servers
@@ -1154,7 +1155,7 @@ async function handleGetAuthorizedServer(args: any) {
 
   // Validate input
   if (!timeMachineId) {
-    throw new Error('Invalid input: timeMachineId is required.');
+    throw new McpError(ErrorCode.InvalidParams, 'Invalid input: timeMachineId is required.');
   }
 
   // Make the API call to retrieve authorized servers
@@ -1170,7 +1171,7 @@ async function handleGetTimeMachineAccess(args: any) {
 
   // Validate input
   if (!timeMachineId) {
-    throw new Error('Invalid input: timeMachineId is required.');
+    throw new McpError(ErrorCode.InvalidParams, 'Invalid input: timeMachineId is required.');
   }
 
   // Make the API call to retrieve cluster access
@@ -1182,7 +1183,7 @@ async function handleGrantTimeMachineAccess(args: any) {
 
   // Validate input
   if (!timeMachineId || !nxClusterId || !slaId) {
-    throw new Error('Invalid input: timeMachineId, nxClusterId, and slaId are required.');
+    throw new McpError(ErrorCode.InvalidParams, 'Invalid input: timeMachineId, nxClusterId, and slaId are required.');
   }
 
   // Prepare the request data
@@ -1351,7 +1352,7 @@ async function handleGetCluster(args: any) {
 
 async function handleGetClusterByName(args: any) {
   if (!args.clusterName) {
-    throw new Error('clusterName is required');
+    throw new McpError(ErrorCode.InvalidParams, 'clusterName is required');
   }
   return await ndbClient.get(`/clusters/name/${encodeURIComponent(args.clusterName)}`);
 }
