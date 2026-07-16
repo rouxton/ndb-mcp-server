@@ -37,6 +37,8 @@ List all databases registered with NDB.
 - `value` (optional): Filter value corresponding to valueType
 - `detailed` (optional): Load detailed information (boolean)
 - `loadDbserverCluster` (optional): Include cluster information (boolean)
+- `limit` (optional): Maximum number of results to return, applied after filtering. Omit to return all matches.
+- `offset` (optional, default `0`): Number of results to skip before applying `limit`
 
 **Example Usage:**
 ```
@@ -161,6 +163,8 @@ Get list of all database servers.
 - `loadDatabases` (optional): Load associated databases (boolean)
 - `loadClones` (optional): Load associated clones (boolean)
 - `detailed` (optional): Load entities with entire details (boolean)
+- `limit` (optional): Maximum number of results to return, applied after filtering. Omit to return all matches.
+- `offset` (optional, default `0`): Number of results to skip before applying `limit`
 
 **Example Usage:**
 ```
@@ -245,6 +249,8 @@ List all database clones.
 - `valueType` (optional): Filter type - `id`, `name`, `database-name`
 - `value` (optional): Filter value
 - `detailed` (optional): Load detailed information (boolean)
+- `limit` (optional): Maximum number of results to return, applied after filtering. Omit to return all matches.
+- `offset` (optional, default `0`): Number of results to skip before applying `limit`
 
 **Example Usage:**
 ```
@@ -325,6 +331,8 @@ Get list of all time machines.
 - `value` (optional): Filter value
 - `loadDatabase` (optional): Include database info (boolean)
 - `loadClones` (optional): Include clone info (boolean)
+- `limit` (optional): Maximum number of results to return, applied after filtering. Omit to return all matches.
+- `offset` (optional, default `0`): Number of results to skip before applying `limit`
 
 **Example Usage:**
 ```
