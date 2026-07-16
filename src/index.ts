@@ -23,7 +23,7 @@ import {
 } from '@modelcontextprotocol/sdk/types.js';
 
 import { NDBClient, createNDBClient } from './ndb_client.js';
-import { advancedFilter, validateAndCollectMissingParams } from './utils.js';
+import { advancedFilter, validateAndCollectMissingParams, mapTags, mapNameValueProperties } from './utils.js';
 import { tools } from './tools.js';
 import { ProvisionDatabaseRequestSchema, RestoreDatabaseRequestSchema, UpdateTimeMachineRequestSchema, CreateCloneRequestSchema, CreateDbserverRequestSchema } from './schemas.js';
 import type { ToolCallArgs } from './types.js';
@@ -598,13 +598,7 @@ async function handleListDatabases(args: any) {
         timeMachineId: db.timeMachineId,
         timeZone: db.timeZone,
         properties: args.detailed ? db.properties : undefined,
-        tags: Array.isArray(db.tags) ? db.tags.map((t: any) => ({
-          tagId: t.tagId,
-          entityId: t.entityId,
-          entityType: t.entityType,
-          value: t.value,
-          tagName: t.tagName
-        })) : []
+        tags: mapTags(db.tags)
       }))
     : [];
   let filtered = advancedFilter(mapped, args.valueType, args.value);
@@ -780,17 +774,8 @@ async function handleListDbservers(args: any) {
           ownerId: srv.ownerId,
           dateCreated: srv.dateCreated,
           dateModified: srv.dateModified,
-          properties: Array.isArray(srv.properties) ? srv.properties.map((p: any) => ({
-            name: p.name,
-            value: p.value
-          })) : [],
-          tags: Array.isArray(srv.tags) ? srv.tags.map((t: any) => ({
-            tagId: t.tagId,
-            entityId: t.entityId,
-            entityType: t.entityType,
-            value: t.value,
-            tagName: t.tagName
-          })) : []
+          properties: mapNameValueProperties(srv.properties),
+          tags: mapTags(srv.tags)
         };
         // Only include the (potentially large) nested databases array when explicitly requested
         if (args.loadDatabases === true || args.loadClones === true) {
@@ -811,13 +796,7 @@ async function handleListDbservers(args: any) {
                 timeMachineId: db.timeMachineId,
                 parentTimeMachineId: db.parentTimeMachineId,
                 timeZone: db.timeZone,
-                tags: Array.isArray(db.tags) ? db.tags.map((t: any) => ({
-                  tagId: t.tagId,
-                  entityId: t.entityId,
-                  entityType: t.entityType,
-                  value: t.value,
-                  tagName: t.tagName
-                })) : []
+                tags: mapTags(db.tags)
               }))
             : [];
         }
@@ -955,13 +934,7 @@ async function handleListClones(args: any) {
         timeMachineId: clone.timeMachineId,
         parentTimeMachineId: clone.parentTimeMachineId,
         timeZone: clone.timeZone,
-        tags: Array.isArray(clone.tags) ? clone.tags.map((t: any) => ({
-          tagId: t.tagId,
-          entityId: t.entityId,
-          entityType: t.entityType,
-          value: t.value,
-          tagName: t.tagName
-        })) : []
+        tags: mapTags(clone.tags)
       }))
     : [];
   let filtered = advancedFilter(mapped, args.valueType, args.value);
@@ -1078,13 +1051,7 @@ async function handleListTimeMachines(args: any) {
         slaSet: tm.slaSet ?? false,
         continuousRecoveryEnabled: tm.continuousRecoveryEnabled ?? false,
         snapshotableState: tm.snapshotableState ?? false,
-        tags: Array.isArray(tm.tags) ? tm.tags.map((t: any) => ({
-          tagId: t.tagId,
-          entityId: t.entityId,
-          entityType: t.entityType,
-          value: t.value,
-          tagName: t.tagName
-        })) : []
+        tags: mapTags(tm.tags)
       }))
     : [];
   let filtered = advancedFilter(mapped, args.valueType, args.value);
@@ -1268,13 +1235,7 @@ async function handleListSnapshots(args: any) {
         snapshotSize: s.snapshotSize,
         fromTimeStamp: s.fromTimeStamp,
         toTimeStamp: s.toTimeStamp,
-        tags: Array.isArray(s.tags) ? s.tags.map((t: any) => ({
-          tagId: t.tagId,
-          entityId: t.entityId,
-          entityType: t.entityType,
-          value: t.value,
-          tagName: t.tagName
-        })) : []
+        tags: mapTags(s.tags)
       }))
     : [];
   // Only local advanced filtering on valueType not supported by the API
@@ -1399,11 +1360,7 @@ async function handleListProfiles(args: any) {
               profileId: v.profileId,
               published: v.published ?? false,
               deprecated: v.deprecated ?? false,
-              properties: Array.isArray(v.properties) ? v.properties.map((p: any) => ({
-                name: p.name,
-                value: p.value
-              })) : [],
-          
+              properties: mapNameValueProperties(v.properties)
             }))
           : [],
         clusterAvailability: Array.isArray(p.clusterAvailability) 

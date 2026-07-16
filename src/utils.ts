@@ -3,6 +3,35 @@
  */
 
 /**
+ * Map a raw NDB tags array to the reduced shape returned by list_* tools.
+ * Used by list_databases, list_dbservers, list_clones, list_time_machines, and list_snapshots.
+ */
+export function mapTags(tags: any): any[] {
+  return Array.isArray(tags)
+    ? tags.map((t: any) => ({
+        tagId: t.tagId,
+        entityId: t.entityId,
+        entityType: t.entityType,
+        value: t.value,
+        tagName: t.tagName
+      }))
+    : [];
+}
+
+/**
+ * Map a raw NDB properties array to its reduced {name, value} shape.
+ * Used by list_dbservers and list_profiles (profile version properties).
+ */
+export function mapNameValueProperties(properties: any): any[] {
+  return Array.isArray(properties)
+    ? properties.map((p: any) => ({
+        name: p.name,
+        value: p.value
+      }))
+    : [];
+}
+
+/**
  * Advanced filtering utility for arrays of objects, supporting nested properties (e.g. versions.name, databases.length)
  * Used by list_dbservers, list_profiles, and can be reused elsewhere.
  *
