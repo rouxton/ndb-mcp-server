@@ -36,7 +36,14 @@ import {
 const server = new Server(
   {
     name: 'ndb-mcp-server',
-    version: '1.4.1', // Updated version with custom instructions support    
+    version: '1.4.1', // Updated version with custom instructions support
+  },
+  {
+    // Required since SDK 1.x: request handlers for a given capability are rejected
+    // at registration time unless that capability is declared here.
+    capabilities: {
+      tools: {}
+    }
   }
 );
 
