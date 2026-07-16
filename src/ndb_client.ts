@@ -22,7 +22,7 @@ export class NDBClient {
       headers: {
         'Content-Type': 'application/json',
         'Accept': 'application/json',
-        'User-Agent': 'NDB-MCP-Server/1.0'
+        'User-Agent': 'NDB-MCP-Server/1.4.1'
       },
       httpsAgent: new https.Agent({
         rejectUnauthorized: config.verifySsl !== false

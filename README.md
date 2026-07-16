@@ -181,9 +181,6 @@ npm run configure
 **📖 Configuration & Setup:**
 - 🚀 [Quick Start Guide](docs/quick-start.md) - 5-minute setup with presets and examples
 - [Configuration Guide](docs/configuration-guide.md) - Advanced configuration and custom instructions
-- [Custom Instructions Examples](docs/custom-instructions-examples.md) - Industry-specific and use case examples
-- [Migration Guide v1.3.0](docs/migration-guide-v1.3.0.md) - Upgrading to v1.3.0 with custom instructions
-- [Custom Instructions API](docs/custom-instructions-api.md) - Technical API reference
 
 **🔧 Technical Reference:**
 - [Complete Setup Guide](docs/setup-and-configuration.md) - Detailed installation, configuration, and security
@@ -196,7 +193,7 @@ npm run configure
 - 🐞 **Bug Reports**: [Create an issue](https://github.com/rouxton/ndb-mcp-server/issues/new?template=bug_report.md)
 - 💡 **Feature Requests**: [Request a feature](https://github.com/rouxton/ndb-mcp-server/issues/new?template=feature_request.md)
 - ❓ **Questions**: [Get support](https://github.com/rouxton/ndb-mcp-server/issues/new?template=support.md)
-- 🤝 **Contributing**: See our [development guide](docs/development.md)
+- 🤝 **Contributing**: See our [contributing guide](CONTRIBUTING.md)
 
 ## License
 
