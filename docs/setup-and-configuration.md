@@ -542,6 +542,8 @@ NDB_VERIFY_SSL=false
 - No inbound ports required for the MCP server
 - Consider using VPN/bastion hosts for additional security
 
+**⚠️ Disabling SSL verification with Basic Authentication:** `NDB_VERIFY_SSL=false` should only be used against trusted lab/dev environments with self-signed certificates. Combining it with Basic Authentication is particularly risky: Basic Auth sends your username/password Base64-encoded (trivially decodable, not encrypted) on every request, so without certificate validation a network-level attacker in a position to intercept traffic (man-in-the-middle) could read your NDB credentials. For any environment reachable outside a fully trusted network, use token-based authentication (`NDB_TOKEN`) and keep `NDB_VERIFY_SSL=true`.
+
 #### Credential Protection
 
 **Environment File Security:**
@@ -558,6 +560,8 @@ echo ".env" >> .gitignore
 - Use environment variables instead of .env files
 - Consider secrets management systems (HashiCorp Vault, AWS Secrets Manager)
 - Implement credential rotation policies
+
+**Credentials passed as tool arguments:** The `register_dbserver` tool takes the target VM's `username` and `password` as plain-text tool call arguments (required by the underlying NDB API). This means those credentials pass through the LLM's conversation context and may be retained in your MCP client's chat history or logs. Only use `register_dbserver` with credentials you're comfortable having transit the LLM session, and prefer rotating that VM's credentials afterward for sensitive environments.
 
 
 ## Testing & Validation
@@ -585,9 +589,6 @@ npm run test:all
 ```bash
 # Test basic connectivity and authentication
 node scripts/test-connection.js
-
-# Test with debug output
-node scripts/test-connection-debug.js
 
 # Test with specific debug output
 DEBUG=ndb:api npm run test:connection
@@ -725,7 +726,7 @@ If you encounter issues not covered here:
 
 1. **Check logs**: Enable debug mode for detailed information
 2. **Verify setup**: Run through the validation checklist
-3. **Review documentation**: Check [troubleshooting guide](troubleshooting.md)
+3. **Review documentation**: Check the [Troubleshooting Setup](#troubleshooting-setup) section above
 4. **Search issues**: Look for similar problems in [GitHub issues](https://github.com/rouxton/ndb-mcp-server/issues)
 5. **Create issue**: Report bugs with debug logs and configuration details
 
@@ -734,4 +735,3 @@ If you encounter issues not covered here:
 Once setup is complete:
 - 📖 Read the [tools reference](tools-reference.md) to understand available capabilities
 - 💡 Try the [usage examples](usage-examples.md) for practical scenarios
-- 🧪 Explore advanced features in the [development guide](development.md)

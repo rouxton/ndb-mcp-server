@@ -140,14 +140,6 @@ npm run test:configuration
 # ✅ Tests environment loading
 ```
 
-### Test Custom Instructions
-```bash
-npm run test:custom-instructions
-# ✅ Loads your configuration
-# ✅ Tests confirmation logic
-# ✅ Validates system prompt generation
-```
-
 ### Test NDB Connection
 ```bash
 npm run test:connection
@@ -209,8 +201,8 @@ npm run build
 # Run new configuration wizard
 npm run configure
 
-# Test new features
-npm run test:custom-instructions
+# Validate the new configuration
+npm run test:configuration
 ```
 
 ## 🆘 Troubleshooting
@@ -240,10 +232,7 @@ npm run configure:vscode
 # Verify build
 npm run build
 
-# Test instructions loading
-npm run test:custom-instructions
-
-# Check system prompt generation
+# Validate configuration and check the parsed custom instructions
 npm run test:configuration
 ```
 
@@ -252,8 +241,6 @@ npm run test:configuration
 ### Resources
 - 📚 [Full Documentation](../README.md#-documentation)
 - 🔧 [Configuration Guide](configuration-guide.md)
-- 💡 [Custom Instructions Examples](custom-instructions-examples.md)
-- 🔄 [Migration Guide](migration-guide-v1.3.0.md)
 
 ### Support Channels
 - 🐞 [Bug Reports](https://github.com/rouxton/ndb-mcp-server/issues)

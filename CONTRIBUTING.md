@@ -163,31 +163,24 @@ async function createClone(timeMachineId: string, options: CloneOptions): Promis
 - Include integration tests when possible
 
 ### Running Tests
+This project does not have an automated unit test suite yet (`npm test` is a placeholder). Validation is currently done through manual/scripted checks against a real NDB environment:
 ```bash
-# Run all tests
-npm test
+# Validate your local NDB connectivity and credentials
+npm run test:connection
 
-# Run tests with coverage
-npm run test:coverage
+# Validate MCP protocol behavior (initialize, list tools, call a tool)
+npm run test:mcp
 
-# Run tests in watch mode
-npm run test:watch
+# Validate .env configuration (syntax, custom instructions, etc.)
+npm run test:configuration
+
+# Run all of the above
+npm run test:all
+
+# Interactive testing with the MCP Inspector web UI
+npm run test:inspector
 ```
-
-### Test Structure
-```typescript
-describe('NDB Client', () => {
-  describe('authentication', () => {
-    it('should authenticate with valid credentials', async () => {
-      // Test implementation
-    });
-
-    it('should handle authentication failures', async () => {
-      // Test implementation
-    });
-  });
-});
-```
+Contributions that add a real unit/integration test suite (e.g. with mocked NDB API responses) are welcome.
 
 ## 📚 Documentation
 

@@ -64,11 +64,6 @@ NDB_CUSTOM_INSTRUCTIONS="Document all test scenarios|Include cleanup instruction
 npm run test:configuration
 ```
 
-### Test Custom Instructions
-```bash
-npm run test:custom-instructions
-```
-
 ### Test NDB Connection
 ```bash
 npm run test:connection
