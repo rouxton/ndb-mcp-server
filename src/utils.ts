@@ -2,167 +2,6 @@
  * Utility functions for NDB MCP Server
  */
 
- /**
- * Format individual values appropriately
- */
-function formatValue(value: any): string {
-  if (value === null || value === undefined) {
-    return 'N/A';
-  }
-  
-  if (typeof value === 'boolean') {
-    return value ? 'Yes' : 'No';
-  }
-  
-  if (typeof value === 'string') {
-    // Format timestamps
-    if (value.match(/^\d{4}-\d{2}-\d{2}T\d{2}:\d{2}:\d{2}/)) {
-      try {
-        return new Date(value).toLocaleString();
-      } catch {
-        return value;
-      }
-    }
-    return value;
-  }
-  
-  if (Array.isArray(value)) {
-    if (value.length === 0) {
-      return '[]';
-    }
-    // If array contains only primitives, join as before
-    if (value.every(item => (typeof item !== 'object' || item === null))) {
-      if (value.length <= 3) {
-        return `[${value.join(', ')}]`;
-      }
-      return `[${value.length} items: ${value.slice(0, 2).join(', ')}...]`;
-    }
-    // If array contains objects, pretty print each item
-    return '[\n' + value.map((item, idx) => {
-      if (typeof item === 'object' && item !== null) {
-        // Indent nested objects for readability
-        const formatted = JSON.stringify(item, null, 2).replace(/^/gm, '  ');
-        return `  [${idx}]:\n${formatted}`;
-      }
-      return `  [${idx}]: ${String(item)}`;
-    }).join(',\n') + '\n]';
-  }
-  
-  if (typeof value === 'object') {
-    const keys = Object.keys(value);
-    if (keys.length === 0) {
-      return '{}';
-    }
-    if (keys.length <= 3) {
-      return `{${keys.join(', ')}}`;
-    }
-    return `{${keys.length} properties}`;
-  }
-  
-  return String(value);
-}
-
-/**
- * Parse JSON argument from tool call
- */
-export function parseJsonArgument(arg: any): any {
-  if (typeof arg === 'string') {
-    try {
-      return JSON.parse(arg);
-    } catch {
-      return arg;
-    }
-  }
-  return arg;
-}
-
-/**
- * Validate UUID format
- */
-export function isValidUUID(uuid: string): boolean {
-  const uuidRegex = /^[0-9a-f]{8}-[0-9a-f]{4}-[1-5][0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$/i;
-  return uuidRegex.test(uuid);
-}
-
-/**
- * Sanitize string for logging (remove sensitive data)
- */
-export function sanitizeForLogging(str: string): string {
-  // Remove potential passwords, tokens, etc.
-  return str
-    .replace(/password['":\s]*['"](.*?)['"]/, 'password":"***"')
-    .replace(/token['":\s]*['"](.*?)['"]/, 'token":"***"')
-    .replace(/secret['":\s]*['"](.*?)['"]/, 'secret":"***"')
-    .replace(/key['":\s]*['"](.*?)['"]/, 'key":"***"');
-}
-
-/**
- * Convert bytes to human readable format
- */
-export function formatBytes(bytes: number): string {
-  if (bytes === 0) return '0 Bytes';
-  
-  const k = 1024;
-  const sizes = ['Bytes', 'KB', 'MB', 'GB', 'TB'];
-  const i = Math.floor(Math.log(bytes) / Math.log(k));
-  
-  return parseFloat((bytes / Math.pow(k, i)).toFixed(2)) + ' ' + sizes[i];
-}
-
-/**
- * Convert duration to human readable format
- */
-export function formatDuration(startTime: string, endTime?: string): string {
-  const start = new Date(startTime);
-  const end = endTime ? new Date(endTime) : new Date();
-  const durationMs = end.getTime() - start.getTime();
-  
-  if (durationMs < 1000) {
-    return `${durationMs}ms`;
-  }
-  
-  const seconds = Math.floor(durationMs / 1000);
-  if (seconds < 60) {
-    return `${seconds}s`;
-  }
-  
-  const minutes = Math.floor(seconds / 60);
-  if (minutes < 60) {
-    return `${minutes}m ${seconds % 60}s`;
-  }
-  
-  const hours = Math.floor(minutes / 60);
-  if (hours < 24) {
-    return `${hours}h ${minutes % 60}m`;
-  }
-  
-  const days = Math.floor(hours / 24);
-  return `${days}d ${hours % 24}h`;
-}
-
-/**
- * Extract error message from various error types
- */
-export function extractErrorMessage(error: any): string {
-  if (typeof error === 'string') {
-    return error;
-  }
-  
-  if (error?.message) {
-    return error.message;
-  }
-  
-  if (error?.response?.data?.message) {
-    return error.response.data.message;
-  }
-  
-  if (error?.response?.statusText) {
-    return `HTTP ${error.response.status}: ${error.response.statusText}`;
-  }
-  
-  return 'Unknown error occurred';
-}
-
 /**
  * Advanced filtering utility for arrays of objects, supporting nested properties (e.g. versions.name, databases.length)
  * Used by list_dbservers, list_profiles, and can be reused elsewhere.
@@ -200,9 +39,22 @@ function compareValue(itemVal: any, orVal: string): boolean {
   if (orVal.startsWith('<')) {
     return itemVal < Number(orVal.substring(1));
   }
-  if (orVal.startsWith('*') && orVal.endsWith('*')) {
-    const search = orVal.slice(1, -1).toLowerCase();
-    return String(itemVal).toLowerCase().includes(search);
+  // Handle wildcard patterns: *value (ends with), value* (starts with), *value* (contains)
+  if (orVal.includes('*')) {
+    const itemStr = String(itemVal).toLowerCase();
+    if (orVal.startsWith('*') && orVal.endsWith('*')) {
+      // *value* - contains
+      const search = orVal.slice(1, -1).toLowerCase();
+      return itemStr.includes(search);
+    } else if (orVal.startsWith('*')) {
+      // *value - ends with
+      const search = orVal.slice(1).toLowerCase();
+      return itemStr.endsWith(search);
+    } else if (orVal.endsWith('*')) {
+      // value* - starts with
+      const search = orVal.slice(0, -1).toLowerCase();
+      return itemStr.startsWith(search);
+    }
   }
   return String(itemVal) === orVal;
 }
@@ -213,21 +65,21 @@ function matchNested(item: any, path: string[], value: string): boolean {
   const rest = path.slice(1);
   const andGroups = parseValue(value);
 
-  // Si la clé n'existe pas, on retourne true (car la propriété ne peut pas correspondre aux valeurs exclues)
-  if (item[key] === undefined) return true;
-
+  // Check if item is an array FIRST, before checking if key exists
   if (Array.isArray(item)) {
     return item.some((el: any) => matchNested(el, path, value));
   }
+
+  // Si la clé n'existe pas, on retourne false (item ne peut pas correspondre au filtre)
+  if (item[key] === undefined) return false;
 
   if ((key === 'properties' || key === 'tags') && rest.length > 0) {
     const nameKey = key === 'properties' ? 'name' : 'tagName';
     const nameToFind = rest[0];
     const valuePath = rest.slice(1);
-    if (!Array.isArray(item[key])) return true; // Si ce n'est pas un tableau, on ne peut pas filtrer, donc on garde
-    // Si la propriété imbriquée n'existe pas, on retourne true
+    if (!Array.isArray(item[key])) return false; 
     const found = item[key].find((obj: any) => obj[nameKey]?.toLowerCase() === nameToFind.toLowerCase());
-    if (!found) return true;
+    if (!found) return false;
     if (valuePath.length === 0) {
       const objVal = found.value;
       return andGroups.every(andGroup => andGroup.some(orVal => compareValue(objVal, orVal)));
