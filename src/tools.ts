@@ -103,6 +103,15 @@ inputSchema: {
           type: 'string',
           description: 'Comma-separated list of values corresponding to valueType. Use operators: !value (not), >value/<value (comparison), *value* (contains). Examples: \"postgres_database\", \"READY\", \"*prod*\", \"!READY\"',
         },
+        limit: {
+          type: 'integer',
+          description: 'Maximum number of results to return (applied after filtering). Omit to return all matching results.'
+        },
+        offset: {
+          type: 'integer',
+          description: 'Number of results to skip before applying limit (for paging through results). Ignored if limit is not set.',
+          default: 0
+        },
 
       },
       required: []
@@ -522,6 +531,15 @@ Provision a new database instance using NDB with intelligent parameter validatio
           type: 'boolean',
           description: 'Load associated clones',
           default: false
+        },
+        limit: {
+          type: 'integer',
+          description: 'Maximum number of results to return (applied after filtering). Omit to return all matching results.'
+        },
+        offset: {
+          type: 'integer',
+          description: 'Number of results to skip before applying limit (for paging through results). Ignored if limit is not set.',
+          default: 0
         }
       },
       required: []
@@ -701,6 +719,15 @@ Provision a new database instance using NDB with intelligent parameter validatio
           type: 'string',
           description: 'Comma-separated list of values corresponding to valueType (e.g. "postgres_database", "postgres_database,12345")',
         },
+        limit: {
+          type: 'integer',
+          description: 'Maximum number of results to return (applied after filtering). Omit to return all matching results.'
+        },
+        offset: {
+          type: 'integer',
+          description: 'Number of results to skip before applying limit (for paging through results). Ignored if limit is not set.',
+          default: 0
+        }
       },
       required: []
     }
@@ -897,6 +924,15 @@ Create a clone from a time machine using NDB with intelligent parameter validati
         value: {
           type: 'string',
           description: 'Comma-separated list of values corresponding to valueType. Use operators: !value (not), >value/<value (comparison), *value* (contains).',
+        },
+        limit: {
+          type: 'integer',
+          description: 'Maximum number of results to return (applied after filtering). Omit to return all matching results.'
+        },
+        offset: {
+          type: 'integer',
+          description: 'Number of results to skip before applying limit (for paging through results). Ignored if limit is not set.',
+          default: 0
         }
       }
     }

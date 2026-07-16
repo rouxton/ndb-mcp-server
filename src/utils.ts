@@ -19,6 +19,19 @@ export function mapTags(tags: any): any[] {
 }
 
 /**
+ * Apply optional client-side pagination to an already-filtered array.
+ * Returns the input array unchanged when limit is not provided, so existing
+ * callers that never pass limit/offset keep getting the full result set.
+ * Used by list_databases, list_dbservers, list_clones, and list_time_machines,
+ * whose underlying NDB endpoints don't support server-side pagination.
+ */
+export function paginate<T>(arr: T[], limit?: number, offset?: number): T[] {
+  if (limit === undefined || limit === null) return arr;
+  const start = offset && offset > 0 ? offset : 0;
+  return arr.slice(start, start + limit);
+}
+
+/**
  * Map a raw NDB properties array to its reduced {name, value} shape.
  * Used by list_dbservers and list_profiles (profile version properties).
  */

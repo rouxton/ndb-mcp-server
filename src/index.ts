@@ -23,7 +23,7 @@ import {
 } from '@modelcontextprotocol/sdk/types.js';
 
 import { NDBClient, createNDBClient } from './ndb_client.js';
-import { advancedFilter, validateAndCollectMissingParams, mapTags, mapNameValueProperties } from './utils.js';
+import { advancedFilter, validateAndCollectMissingParams, mapTags, mapNameValueProperties, paginate } from './utils.js';
 import { tools } from './tools.js';
 import { ProvisionDatabaseRequestSchema, RestoreDatabaseRequestSchema, UpdateTimeMachineRequestSchema, CreateCloneRequestSchema, CreateDbserverRequestSchema } from './schemas.js';
 import type { ToolCallArgs } from './types.js';
@@ -602,7 +602,7 @@ async function handleListDatabases(args: any) {
       }))
     : [];
   let filtered = advancedFilter(mapped, args.valueType, args.value);
-  return filtered;
+  return paginate(filtered, args.limit, args.offset);
 }
 
 async function handleGetDatabase(args: any) {
@@ -804,7 +804,7 @@ async function handleListDbservers(args: any) {
       })
     : [];
   let filtered = advancedFilter(mapped, args.valueType, args.value);
-  return filtered;
+  return paginate(filtered, args.limit, args.offset);
 }
 
 async function handleGetDbserver(args: any) {
@@ -938,7 +938,7 @@ async function handleListClones(args: any) {
       }))
     : [];
   let filtered = advancedFilter(mapped, args.valueType, args.value);
-  return filtered;
+  return paginate(filtered, args.limit, args.offset);
 }
 
 async function handleGetClone(args: any) {
@@ -1055,7 +1055,7 @@ async function handleListTimeMachines(args: any) {
       }))
     : [];
   let filtered = advancedFilter(mapped, args.valueType, args.value);
-  return filtered;
+  return paginate(filtered, args.limit, args.offset);
 }
 
 async function handleGetTimeMachine(args: any) {
