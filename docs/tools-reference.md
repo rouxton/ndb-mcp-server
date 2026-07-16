@@ -4,13 +4,16 @@ This document provides comprehensive reference for all NDB MCP Server tools and 
 
 ## Overview
 
-The NDB MCP Server provides 32 tools organized into the following categories:
-- **Databases** (6 tools): Core database management operations
-- **Database Servers** (3 tools): Database server management
+The NDB MCP Server provides 60 tools organized into the following categories:
+- **Databases** (7 tools): Core database management operations
+- **Database Servers** (5 tools): Database server management
 - **Clones** (5 tools): Database cloning and refresh operations
-- **Time Machines** (5 tools): Backup and recovery management
-- **Snapshots** (4 tools): Point-in-time snapshot operations
-- **Infrastructure** (9 tools): Clusters, profiles, SLAs, operations, and alerts
+- **Time Machines** (12 tools): Backup, recovery, and cross-cluster access management
+- **Snapshots** (5 tools): Point-in-time snapshot and replication operations
+- **Infrastructure** (11 tools): Clusters, profiles, SLAs, operations, and alerts
+- **User Management** (4 tools): NDB users, roles, and the current authenticated user
+- **Tags** (4 tools): Tag management for entity organization
+- **Storage Consumption & Monitoring** (7 tools): Storage trends and capacity planning
 
 ## Authentication
 
@@ -117,19 +120,34 @@ Rename database to 'sales-production'
 Update database description and add environment tags
 ```
 
-### `deregister_database`
-Deregister and optionally delete a database.
+### `remove_database`
+Remove a database from NDB management. `delete` and `remove` are mutually exclusive: `delete=true` removes the database from NDB AND physically deletes it from the dbserver, while `remove=true` removes it from NDB management only (the database stays on the dbserver).
 
 **Parameters:**
 - `databaseId` (required): Database UUID
-- `delete` (optional): Delete database from server (boolean)
-- `remove` (optional): Remove from cluster (boolean)
-- `deleteTimeMachine` (optional): Delete associated time machine (boolean)
+- `delete` (optional, default `false`): Physically delete the database from NDB and the dbserver
+- `remove` (optional, default `false`): Remove from NDB management only, keep the database on the dbserver
+- `deleteTimeMachine` (optional, default `false`): Delete associated time machine
 
 **Example Usage:**
 ```
 Safely remove database 'test-env' including time machine
-Delete database but keep backups
+Deregister database from NDB but keep it running on the server
+```
+
+### `restore_database`
+Restore a database to a specific point in time or from a snapshot.
+
+**Parameters:**
+- `databaseId` (required): Database UUID
+- `userPitrTimestamp` (optional): Point-in-time to restore to, ISO 8601 date-time (format `YYYY-MM-DD HH:mm:ss`, GMT)
+- `snapshotId` (optional): Snapshot ID to restore from
+- `actionArguments` (optional): Array of `{name, value}`, where `name` is `sameLocation` (boolean, required) or `newLocationPath` (string, required when `sameLocation` is `false`)
+
+**Example Usage:**
+```
+Restore database 'sales-prod' to yesterday at 14:00 GMT
+Restore database from snapshot abc123 to the same location
 ```
 
 ## Database Server Tools
@@ -180,6 +198,42 @@ Register an existing database server with NDB.
 ```
 Register database server at 192.168.1.50
 Add existing Oracle server to NDB management
+```
+
+### `create_dbserver`
+Create a new database server VM (without a database), from either a software profile or a time machine. Provides guided parameter suggestions, similar to `provision_database`.
+
+**Parameters:**
+- `name` (required): Database server VM name
+- `nxClusterId` (required): Target Nutanix cluster UUID
+- `softwareProfileId` (required unless `timeMachineId` is provided): Software profile UUID
+- `softwareProfileVersionId` (required when `softwareProfileId` is used)
+- `timeMachineId` (required unless `softwareProfileId` is provided): Source time machine UUID
+- `snapshotId` / `latestSnapshot` (one required when `timeMachineId` is used)
+- `computeProfileId` (required): Compute profile UUID
+- `networkProfileId` (required): Network profile UUID
+- `newDbServerTimeZone` (optional)
+- `actionArguments` (required): Must include a `vm_name` entry
+- `requiresUserValidation` (optional, default `true`): Pauses for confirmation unless explicitly set to `false`
+
+**Example Usage:**
+```
+Create a new database server VM on cluster 'prod-cluster' from software profile 'PostgreSQL 15'
+Create a dbserver from time machine 'sales-prod-tm' using the latest snapshot
+```
+
+### `delete_dbserver`
+Deregister (and optionally delete) a database server from NDB.
+
+**Parameters:**
+- `dbserverId` (required): Database server ID
+- `delete` (optional): Delete the dbserver VM from the cluster
+- `remove` (optional): Clean up the dbserver from NDB
+
+**Example Usage:**
+```
+Deregister database server 'old-dbvm-01' from NDB
+Delete database server VM and clean up its infrastructure
 ```
 
 ## Clone Tools
@@ -333,6 +387,90 @@ Resume time machine after maintenance
 Restart backups and reset capability timeline
 ```
 
+### `update_time_machine`
+Update a time machine's name, description, SLA, schedule, or tags. Changing the SLA removes all previous snapshots.
+
+**Parameters:**
+- `timemachine_id` (required): Time machine UUID
+- `name`, `description`, `slaId`, `schedule`, `tags`, `scheduleId` (optional): New values
+- `resetName`, `resetDescription`, `resetSla`, `resetSchedule` (optional, default `false`): Set to `true` to apply the corresponding new value
+
+**Example Usage:**
+```
+Rename time machine 'sales-prod-tm' to 'sales-production-tm'
+Change the SLA of time machine 'dev-tm' to 'Silver' (warn about snapshot loss first)
+```
+
+### `add_authorized_server`
+Authorize database servers to host clones created from a time machine.
+
+**Parameters:**
+- `timeMachineId` (required): Time machine ID
+- `dbserverIds` (required): Array of database server IDs to authorize
+
+**Example Usage:**
+```
+Authorize dbserver 'clone-target-01' to host clones from time machine 'sales-prod-tm'
+```
+
+### `get_authorized_server`
+List database servers currently authorized to host clones for a time machine.
+
+**Parameters:**
+- `timeMachineId` (required): Time machine ID
+- `usable` (optional, default `false`): Only return servers currently usable for a clone
+
+**Example Usage:**
+```
+Show authorized clone targets for time machine 'sales-prod-tm'
+```
+
+### `get_time_machine_access`
+List Nutanix clusters that have access to a time machine, with their SLA policies.
+
+**Parameters:**
+- `timeMachineId` (required): Time machine ID
+
+**Example Usage:**
+```
+Which clusters have access to time machine 'sales-prod-tm'?
+```
+
+### `grant_time_machine_access`
+Grant another Nutanix cluster access to a time machine, using an SLA that cannot exceed the source time machine's SLA.
+
+**Parameters:**
+- `timeMachineId` (required): Time machine ID
+- `nxClusterId` (required): Target Nutanix cluster ID
+- `slaId` (required): SLA policy ID for the target cluster
+
+**Example Usage:**
+```
+Grant cluster 'ntnx-dr' access to time machine 'sales-prod-tm' with the same SLA
+```
+
+### `get_tms_health_summary`
+Get a Data Protection status overview across all time machines: protected vs. unprotected databases, and critical time machines with failed backups.
+
+**Parameters:** None
+
+**Example Usage:**
+```
+Show overall data protection health across all time machines
+Which time machines are in a critical backup state?
+```
+
+### `get_backup_health`
+Get synthetic backup health for a specific time machine, per cluster.
+
+**Parameters:**
+- `timeMachineId` (required): Time machine ID
+
+**Example Usage:**
+```
+Check backup health for time machine 'sales-prod-tm' across all clusters
+```
+
 ## Snapshot Tools
 
 ### `list_snapshots`
@@ -389,6 +527,19 @@ Remove old test snapshots to free space
 Delete corrupted snapshot
 ```
 
+### `replicate_snapshot`
+Replicate a snapshot to one or more Nutanix clusters for distributed data protection and disaster recovery.
+
+**Parameters:**
+- `timeMachineId` (required): Time machine containing the snapshot
+- `snapshotId` (required): Snapshot ID to replicate
+- `nxClusterIds` (required): Array of target Nutanix cluster IDs
+
+**Example Usage:**
+```
+Replicate snapshot abc123 to the DR cluster
+```
+
 ## Infrastructure Tools
 
 ### `list_clusters`
@@ -415,17 +566,44 @@ Show details for cluster 'prod-cluster-1'
 Get cluster capacity and configuration
 ```
 
+### `get_cluster_by_name`
+Get cluster details by name.
+
+**Parameters:**
+- `clusterName` (required): Cluster name
+
+**Example Usage:**
+```
+Show details for cluster named 'prod-cluster-1'
+```
+
 ### `list_profiles`
-List all profiles (software, compute, network, database parameter).
+List all profiles (software, compute, network, database parameter, Windows domain).
 
 **Parameters:**
 - `engine` (optional): Filter by database engine
-- `type` (optional): Profile type - `Software`, `Compute`, `Network`, `Database_Parameter`
+- `type` (optional): Profile type - `Software`, `Compute`, `Network`, `Database_Parameter`, `WindowsDomain`
+- `valueType` / `value` (optional): Advanced comma-separated filtering on returned fields, including version properties (e.g. `versions.published`)
 
 **Example Usage:**
 ```
 List all PostgreSQL software profiles
 Show available compute profiles
+```
+
+### `get_profile`
+Get full profile details by ID or name.
+
+**Parameters:**
+- `profileId` (required): Profile ID or name
+- `byName` (optional, default `false`): Search by name instead of ID
+- `engine` (optional, required when searching by name): Database engine
+- `type` (optional, required when searching by name): Profile type
+
+**Example Usage:**
+```
+Show full details for compute profile 'medium'
+Get the PostgreSQL software profile named 'PostgreSQL 15'
 ```
 
 ### `list_slas`
@@ -501,6 +679,112 @@ Get alert details by ID.
 ```
 Show details for critical alert
 Get alert resolution history
+```
+
+## User Management Tools
+
+### `list_users`
+List all NDB users, with optional filtering.
+
+**Parameters:**
+- `valueType` / `value` (optional): Comma-separated filter on `username`, `email`, `isExternalAuth`, `passwordExpired`
+
+**Example Usage:**
+```
+List all NDB users with expired passwords
+Show users authenticated via Active Directory
+```
+
+### `get_user`
+Get user details by ID.
+
+**Parameters:**
+- `userId` (required): User ID
+
+**Example Usage:**
+```
+Show details for user ID abc123
+```
+
+### `list_roles`
+List all NDB roles and their privileges.
+
+**Parameters:** None
+
+**Example Usage:**
+```
+List all available NDB roles
+```
+
+### `get_current_user`
+Get the currently authenticated NDB user (based on the configured credentials or token).
+
+**Parameters:** None
+
+**Example Usage:**
+```
+Who am I authenticated as?
+Show my current NDB user and roles
+```
+
+## Tag Management Tools
+
+Tags must already exist in NDB before being assigned to a database, clone, time machine, or database server.
+
+### `list_tags`
+List all tags, optionally filtered by entity type, ID, or name.
+
+**Parameters:**
+- `entityType` (optional): `DATABASE`, `TIME_MACHINE`, `CLONE`, `DATABASE_SERVER`
+- `id` (optional): Filter by tag ID
+- `name` (optional): Filter by tag name
+
+**Example Usage:**
+```
+List all tags available for databases
+Find the tag named 'Environment'
+```
+
+### `create_tag`
+Create a new tag.
+
+**Parameters:**
+- `name` (required): Tag name
+- `entityType` (required): `DATABASE`, `TIME_MACHINE`, `CLONE`, `DATABASE_SERVER`
+- `description` (optional)
+- `required` (optional, default `false`): Whether the tag is mandatory for that entity type
+- `status` (optional, default `ENABLED`): `ENABLED` or `DEPRECATED`
+
+**Example Usage:**
+```
+Create a required tag 'CostCenter' for databases
+Create an optional 'Environment' tag for clones
+```
+
+### `update_tag`
+Update an existing tag's name, owner, description, requirement, or status.
+
+**Parameters:**
+- `id` (required): Tag ID
+- `name` (required): New tag name
+- `owner` (required): Owner user ID
+- `description`, `required`, `status` (optional)
+
+**Example Usage:**
+```
+Deprecate the 'legacy-env' tag
+Rename tag abc123 to 'BusinessUnit'
+```
+
+### `delete_tag`
+Delete a tag. The tag must not be assigned to any entity.
+
+**Parameters:**
+- `id` (required): Tag ID
+
+**Example Usage:**
+```
+Delete the unused 'temp-tag' tag
 ```
 
 ## Response Formats
@@ -595,4 +879,206 @@ Enable debug logging by setting:
 DEBUG=ndb-mcp-server:*
 ```
 
-For more troubleshooting information, see [Troubleshooting Guide](troubleshooting.md).
+## Storage Consumption & Monitoring Tools
+
+These tools provide storage capacity planning, consumption tracking, and trend analysis for time machines, databases, clones, and clusters.
+
+### `get_storage_overview`
+Get complete storage consumption overview across the entire NDB environment.
+
+**Parameters:** None
+
+**Response:** Aggregated storage metrics including:
+- Total storage used and available
+- Breakdown by entity type (Time Machines, Databases, Clones)
+- Storage distribution across clusters and object stores
+- Historical trend data for capacity planning
+
+**Use Cases:**
+- Overall capacity planning across entire NDB
+- Identify storage hotspots
+- Plan storage expansion needs
+- Monitor total data protection footprint
+
+**Example Usage:**
+```
+Get total storage consumption across NDB
+Show me overall storage breakdown by cluster
+```
+
+### `get_tms_storage_overview`
+Get Time Machine storage consumption overview across clusters and object stores.
+
+**Parameters:**
+- `viewType` (optional): View type for grouping - TOPTMS (top Time Machines) or CLUSTERS (default, group by cluster)
+
+**Response:** Array of Time Machine storage metrics including:
+- Time Machine name and ID
+- Snapshots storage consumption
+- Log backup storage consumption
+- Storage distribution by cluster or object store
+- Associated databases count and protection status
+
+**Use Cases:**
+- Compare storage consumption across Time Machines
+- Identify high-consumption Time Machines
+- Plan SLA and backup policies based on storage
+- Monitor Time Machine storage trends
+
+**Example Usage:**
+```
+List Time Machine storage by cluster
+Show me top Time Machines by storage consumption
+```
+
+### `get_tms_consumption`
+Get detailed Time Machine storage consumption breakdown.
+
+**Parameters:**
+- `timeMachineId` (required): The Time Machine ID
+
+**Response:** Storage consumption details including:
+- Snapshot storage consumption and count
+- Log backup storage consumption and count
+- Storage distribution across clusters
+- Object store usage (if configured)
+- Retention and expiration details
+
+**Use Cases:**
+- Analyze snapshot vs log backup usage
+- Identify cost optimization opportunities
+- Plan backup retention policies
+- Monitor storage growth patterns
+
+**Example Usage:**
+```
+Show me storage breakdown for Time Machine 'prod-db-tm'
+Get consumption details for time machine ID 12345
+```
+
+### `get_tms_storage_trend`
+Get historical and forecasted storage trend for a Time Machine on a specific cluster.
+
+**Parameters:**
+- `timeMachineId` (required): The Time Machine ID
+- `clusterId` (required): The cluster ID hosting the Time Machine
+- `trendEntity` (optional): Metric type - SNAPSHOT (default) or LOG_BACKUP
+- `limitDays` (optional): Number of days for historical data (default: 30, min: 15 for forecasts)
+
+**Response:** Trend analysis including:
+- Historical storage usage data points
+- Future trend forecast (if limit >= 15 days)
+- Growth rate and trajectory
+- Projected storage needs
+- Anomalies and consumption spikes
+
+**Use Cases:**
+- Forecast storage capacity needs
+- Identify rapid storage growth
+- Plan storage expansion timeline
+- Compare snapshot vs log backup growth rates
+
+**Example Usage:**
+```
+Forecast storage needs for Time Machine 'prod-db' on cluster 'ntnx-prod'
+Show me 60 days of storage trends with forecast
+```
+
+### `get_cluster_storage_trend`
+Get cluster-wide storage consumption trend and forecast.
+
+**Parameters:**
+- `clusterId` (required): The cluster ID
+- `limitDays` (optional): Number of days for historical data (default: 30, min: 15 for forecasts)
+
+**Response:** Cluster-wide trend analysis including:
+- Historical storage usage for all Time Machines
+- Aggregated storage trend
+- Future projection and growth rate
+- Peak and average consumption metrics
+- Breakdown by Time Machine
+
+**Use Cases:**
+- Monitor cluster-wide storage trends
+- Plan storage expansion for entire cluster
+- Identify which clusters have highest growth
+- Forecast storage availability
+
+**Example Usage:**
+```
+Show me storage trends for cluster 'ntnx-prod' with 60-day forecast
+Get cluster storage consumption and growth rate
+```
+
+### `get_source_storage_trend`
+Get storage consumption trend for a specific database.
+
+**Parameters:**
+- `sourceId` (required): The source (database) ID
+- `limitDays` (optional): Number of days for historical data (default: 30, min: 15 for forecasts)
+
+**Response:** Per-database trend analysis including:
+- Historical storage usage (snapshots and log backups)
+- Growth trend and rate
+- Future capacity forecast
+- Peak usage metrics
+- Cleanup recommendations (if available)
+
+**Use Cases:**
+- Monitor individual database storage growth
+- Identify databases with rapid growth
+- Plan backup strategies per database
+- Chargeback analysis by database
+- Identify candidates for archival
+
+**Example Usage:**
+```
+Show me storage growth for database 'sales_prod'
+Get trend forecast for source ID 12345
+```
+
+### `get_clone_storage_trend`
+Get storage consumption trend for a specific clone.
+
+**Parameters:**
+- `cloneId` (required): The clone ID
+- `limitDays` (optional): Number of days for historical data (default: 30, min: 15 for forecasts)
+
+**Response:** Clone-specific trend analysis including:
+- Clone storage usage history
+- Current storage size
+- Growth since clone creation
+- Estimated lifecycle storage costs
+- Cleanup/refresh recommendations
+
+**Use Cases:**
+- Track clone storage consumption over time
+- Identify expired/unused clones consuming storage
+- Plan clone refresh or deletion
+- Monitor short-lived vs persistent clones
+- Cost allocation for temporary environments
+
+**Example Usage:**
+```
+Show me storage trend for clone 'test-db-clone-v1'
+Get usage history and cleanup recommendations for clone ID 54321
+```
+
+## Storage Monitoring Workflows
+
+### Capacity Planning Workflow
+1. `get_storage_overview()` → Identify overall trends
+2. `get_cluster_storage_trend(clusterId)` → Focus on specific cluster
+3. `get_time_machine_storage_trend(tmId, clusterId)` → Detailed Time Machine analysis
+4. Plan storage expansion based on forecasted growth
+
+### Cost Analysis by Database
+1. `list_databases(detailed=true)` → Get all databases
+2. `get_source_storage_trend(sourceId)` → Analyze per-database growth
+3. Identify high-consumption databases for optimization
+
+### Clone Lifecycle Management
+1. `list_clones()` → Get all active clones
+2. `get_clone_storage_trend(cloneId)` → Check storage growth
+3. Recommend deletion for expired or oversized clones
+

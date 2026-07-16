@@ -162,7 +162,7 @@ npm run configure
    - Request retries and error handling
 
 3. **Tool Definitions** (`src/tools.ts`)
-   - 30+ tool implementations
+   - 60 tool implementations
    - Parameter validation
    - Response formatting
 
