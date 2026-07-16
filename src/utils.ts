@@ -5,15 +5,18 @@
 /**
  * Map a raw NDB tags array to the reduced shape returned by list_* tools.
  * Used by list_databases, list_dbservers, list_clones, list_time_machines, and list_snapshots.
+ *
+ * entityId/entityType are omitted: they always match the parent entity that
+ * contains this tags array, so they're redundant in a list_* response.
+ * tagId is kept because it's the reference needed to reassign this tag via
+ * update_database/update_dbserver/etc. ({tagId, value}), or to call update_tag/delete_tag.
  */
 export function mapTags(tags: any): any[] {
   return Array.isArray(tags)
     ? tags.map((t: any) => ({
         tagId: t.tagId,
-        entityId: t.entityId,
-        entityType: t.entityType,
-        value: t.value,
-        tagName: t.tagName
+        tagName: t.tagName,
+        value: t.value
       }))
     : [];
 }
