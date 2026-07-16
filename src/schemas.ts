@@ -135,7 +135,8 @@ export const ProvisionDatabaseRequestSchema = z.object({
   nxClusterId: z.string().optional(),
   dbserverId: z.string().optional(),
   sshPublicKey: z.string().optional(),
-  autoTuneStagingDrive: z.boolean().optional()
+  autoTuneStagingDrive: z.boolean().optional(),
+  requiresUserValidation: z.boolean().default(true).optional()
 }).superRefine((data, ctx) => {
   // Enforce required fields (base and engine-specific)
   if (!data.databaseType) {
@@ -161,7 +162,7 @@ export const ProvisionDatabaseRequestSchema = z.object({
     if (!data.softwareProfileVersionId) {
       ctx.addIssue({ path: ["softwareProfileVersionId"], message: "softwareProfileVersionId is required", code: z.ZodIssueCode.custom });
     }
-    if (!data.computeProfileId && data.clustered) {
+    if (!data.computeProfileId) {
       ctx.addIssue({ path: ["computeProfileId"], message: "computeProfileId is required for clustered deployments", code: z.ZodIssueCode.custom });
     }
     if (!data.networkProfileId) {
@@ -180,6 +181,11 @@ export const ProvisionDatabaseRequestSchema = z.object({
   }
   if (!data.dbParameterProfileId) {
     ctx.addIssue({ path: ["dbParameterProfileId"], message: "dbParameterProfileId is required", code: z.ZodIssueCode.custom });
+  }
+
+  // Check requiresUserValidation
+  if (data.requiresUserValidation !== true && data.requiresUserValidation !== false) {
+    ctx.addIssue({ path: ["requiresUserValidation"], message: "requiresUserValidation must be either true or false", code: z.ZodIssueCode.custom });
   }
   
   // PostgreSQL-specific logic using deploy_haproxy from actionArguments
@@ -340,6 +346,7 @@ export const CreateCloneRequestSchema = z.object({
       })
     )
     .optional(),
+  requiresUserValidation: z.boolean().default(true).optional(),
 }).superRefine((data, ctx) => {
   if (!data.name) {
     ctx.addIssue({path: ["name"], message: "Clone name is required", code: z.ZodIssueCode.custom});
@@ -353,6 +360,12 @@ export const CreateCloneRequestSchema = z.object({
   if (data.createDbserver === null) {
     ctx.addIssue({path: ["createDbserver"], message: "You have to choose either you want to create a new dbserver or use an existing one", code: z.ZodIssueCode.custom});
   }
+
+  // Check requiresUserValidation
+  if (data.requiresUserValidation !== true && data.requiresUserValidation !== false) {
+    ctx.addIssue({ path: ["requiresUserValidation"], message: "requiresUserValidation must be either true or false", code: z.ZodIssueCode.custom });
+  }
+
   if (data.createDbserver === false) {
     if (!data.dbserverId && !data.clustered) {
       ctx.addIssue({path: ["dbserverId"], message: "dbserverId is required when createDbserver is false and target is not clustered", code: z.ZodIssueCode.custom});
@@ -418,7 +431,8 @@ export const CreateDbserverRequestSchema = z.object({
       name: z.string(),
       value: z.union([z.string(), z.number(), z.boolean()])
     })
-  ).optional()
+  ).optional(),
+  requiresUserValidation: z.boolean().default(true).optional()
 }).superRefine((data, ctx) => {
   if (!data.name) {
     ctx.addIssue({ path: ["name"], message: "name is required", code: z.ZodIssueCode.custom });
@@ -429,6 +443,10 @@ export const CreateDbserverRequestSchema = z.object({
   if (!data.timeMachineId && !data.softwareProfileId) {
     ctx.addIssue({ path: ["softwareProfileId"], message: "softwareProfileId or timeMachineId is required", code: z.ZodIssueCode.custom });
     ctx.addIssue({ path: ["timeMachineId"], message: "softwareProfileId or timeMachineId is required", code: z.ZodIssueCode.custom });
+  }
+  if (data.timeMachineId && data.softwareProfileId) {
+    ctx.addIssue({ path: ["softwareProfileId"], message: "softwareProfileId or timeMachineId is required but not both", code: z.ZodIssueCode.custom });
+    ctx.addIssue({ path: ["timeMachineId"], message: "softwareProfileId or timeMachineId is required but not both", code: z.ZodIssueCode.custom });
   }
   if (data.softwareProfileId && !data.softwareProfileVersionId) {
     ctx.addIssue({ path: ["softwareProfileVersionId"], message: "softwareProfileVersionId is required", code: z.ZodIssueCode.custom });
@@ -442,6 +460,12 @@ export const CreateDbserverRequestSchema = z.object({
   if (!data.networkProfileId) {
     ctx.addIssue({ path: ["networkProfileId"], message: "networkProfileId is required", code: z.ZodIssueCode.custom });
   }
+
+  // Check requiresUserValidation
+  if (data.requiresUserValidation !== true && data.requiresUserValidation !== false) {
+    ctx.addIssue({ path: ["requiresUserValidation"], message: "requiresUserValidation must be either true or false", code: z.ZodIssueCode.custom });
+  }
+
   if (!data.actionArguments || data.actionArguments?.length === 0) {
     ctx.addIssue({ path: ["actionArguments"], message: "actionArguments is required", code: z.ZodIssueCode.custom });
     ctx.addIssue({ path: ["actionArguments", "name"], message: "name parameter is required (should be vm_name)", code: z.ZodIssueCode.custom });

@@ -33,6 +33,7 @@ export const tools = [
   ////////////////////////
   // Database Management
   ////////////////////////
+ 
   {
     name: 'list_databases',
     description: `Get all registered and provisioned database instances with comprehensive filtering options. Returns a list of database objects with summarized information including status, type, ownership, etc. 
@@ -124,6 +125,7 @@ inputSchema: {
     - Linked databases information with creation details
     - Complete time machine details (when detailed=true)
     - Resource utilization and extended metadata
+    - Storage metrics including capacity and usage (when load-metrics=true)
 
     **Database Properties (engine-specific):**
     - Oracle: PDB/CDB configuration, tablespace details, archive settings
@@ -136,14 +138,18 @@ inputSchema: {
     - linkedDatabases array: shows user vs system-created databases (info.created_by)
     - dbservers collection: hosting infrastructure details
 
+    **Storage Metrics (when load-metrics=true):**
+    - Storage capacity of the database
+    - Storage currently used by the database
+
     **Search Options with Examples:**
     - By ID (most precise): databaseId="a1b2c3d4-...", valueType="id"
-    - By NDB name: databaseId="MyAppDB", valueType="name" 
-    - By internal DB name: databaseId="myapp_prod", valueType="database-name"
+    - By NDB name: databaseId="MyAppDB", va                                                                           lueType="name"     
 
     **Options:**
     - detailed: Set to true to load complete time machine details and clone counts
     - loadDbserverCluster: Set to true to include hosting cluster information
+    - load-metrics: Set to true to include storage capacity and usage metrics
 
     **Performance Note:**
     This tool is optimized for single database lookups. For multiple databases, use list_databases with appropriate filters, or list_dbservers with loadDatabases=true for cluster-specific queries.
@@ -158,7 +164,7 @@ inputSchema: {
         valueType: {
           type: 'string',
           description: 'Type of identifier provided',
-          enum: ['id', 'name', 'database-name'],
+          enum: ['id', 'name'],
           default: 'id'
         },
         detailed: {
@@ -169,6 +175,11 @@ inputSchema: {
         loadDbserverCluster: {
           type: 'boolean',
           description: 'Include cluster information for the associated dbserver',
+          default: false
+        },
+        'load-metrics': {
+          type: 'boolean',
+          description: 'Load storage metrics including capacity and usage statistics for the database',
           default: false
         }
       },
@@ -195,6 +206,7 @@ Provision a new database instance using NDB with intelligent parameter validatio
 
     **✅ DO THIS INSTEAD:**
     - Call provision_database immediately with just: databaseType, name, createDbserver, and eventually any information you already know (for example on which cluster to create the database)
+    - If you don't know if a DB Server should be created or not (createDbServer parameter), ask the user before proceeding.
     - Let the tool suggest available servers, profiles, and configurations
     - Accept suggestions or refine based on the tool's intelligent recommendations
     - Use other tools and/or ask questions only AFTER this tool provides suggestions, if clarification is needed
@@ -205,7 +217,11 @@ Provision a new database instance using NDB with intelligent parameter validatio
     - **Clustered deployments**: Support for Oracle RAC, PostgreSQL cluster, SQL Server Always On AG (preferred)/FCI(patching not supported), MySQL cluster
 
     **Key Features:**
-    - Automatic parameter validation and suggestions for missing required fields (suggest default values where applicable)
+    - Structured parameter validation system that provides:
+        - Core parameter validation (name, type, etc.)
+        - Infrastructure parameter validation (profiles, server options)
+        - Engine-specific parameter validation with clear requirements
+        - Comprehensive validation feedback for each parameter category
     - Intelligent discovery of available DB servers, profiles, and clusters
     - Support for both standalone and clustered deployments (for supported engines)
     - Flexible profile assignment (software, compute, network, database parameter)
@@ -229,12 +245,32 @@ Provision a new database instance using NDB with intelligent parameter validatio
     Development databases can use simpler schedules, without continuous backups, while production databases may require more frequent backups and longer retention.
     Default values are part of schema definition but ask for specifics and enable different schedule based on SLA selected (for instance, if the SLA requires continuous backups, enable that in the schedule).
 
-    **Guided Workflow Process:**
-    1. START: Call tool with minimal parameters (databaseType, name, createDbserver)
-    2. REVIEW: Tool shows available servers, profiles, and suggests defaults
-    3. REFINE: Modify suggestions based on requirements
-    4. VALIDATE: Use testMode=true to preview configuration if complex
-    5. PROVISION: Execute with confirmed parameters
+    **CRITICAL WORKFLOW - MANDATORY STEPS:**
+    1. START: Call tool with minimal parameters, what you know from user request (databaseType, name, etc.). If you don't know if a DB Server should be created or not (createDbServer parameter), ask the user before proceeding.
+    2. REVIEW: Tool shows available suggestions for mandatory parameters:
+      - Network profiles
+      - Compute profiles
+      - Database parameter profiles
+      - SLA policies      
+      - Database engine specific options     
+    3. PAUSE: **** MANDATORY **** WAIT for user feedback on suggested parameters
+    4. REFINE: Adjust parameters based on user preferences and resubmit the task. 
+    5. VALIDATE: Tool shows final configuration summary, including non mandatory parameters. ask the user if he agrees with the configuration. 
+    6. CONFIRM: Get final user approval and set requiresUserValidation=false
+    7. EXECUTE: Only then proceed with provisioning
+
+    **Parameter: requiresUserValidation**
+    - Default: true (requires explicit user validation)
+    - Set to false ONLY after user has explicitly approved ALL parameters
+    - Forces a pause for user confirmation when true
+    - Prevents accidental provisioning without review
+    - Must be explicitly set to false to proceed with provisioning
+
+    **CRITICAL INTERACTION RULES:**
+    - NEVER execute provisioning immediately after showing suggestions
+    - ALWAYS wait for explicit user validation of suggested parameters
+    - ALWAYS allow user to modify any suggested parameter
+    - If user does not explicitly approve ALL parameters, ask for their preferences
 
     **When to Use This vs Other Tools:**
     - ✅ Use this tool FIRST for all new database provisioning (greenfield)
@@ -249,7 +285,7 @@ Provision a new database instance using NDB with intelligent parameter validatio
     {
       "databaseType": "postgres_database",
       "name": "my-dev-postgres",
-      "createDbserver": false
+      "requiresUserValidation": true
     }
     
     The tool will then show available DB servers and suggest all other parameters.
@@ -297,7 +333,37 @@ Provision a new database instance using NDB with intelligent parameter validatio
   },
   {
     name: 'update_database',
-    description: 'Update database name, description, or tags',
+    description: `Update database name, description, or tags with precise control over which fields are updated.
+    
+    **Key Features:**
+    - Update database name, description, and/or tags
+    - Control whether to reset fields to default values or keep existing values
+    - Support for flexible field modification
+    
+    **Parameters:**
+    - **databaseId** (required): Database ID
+    - **name** (optional): New database name
+    - **description** (optional): New database description
+    - **tags** (optional): Array of tags with tagId and value properties
+    - **resetName** (optional, default: true): When true, resets name to the provided value. When false, keeps existing name if not provided
+    - **resetDescription** (optional, default: true): When true, resets description to the provided value. When false, keeps existing description if not provided
+    - **resetTags** (optional, default: true): When true, resets tags to the provided value. When false, keeps existing tags if not provided
+    
+    **Returned Fields:**
+    - Full updated database object with all properties
+    
+    **Use Cases:**
+    - Rename a database for clarity
+    - Update database description to reflect current purpose
+    - Add or modify tags for better organization
+    - Partially update database properties
+    - Preserve existing values by setting reset flags to false
+    
+    **Important Notes:**
+    - The reset parameters control the update behavior: set to false to preserve existing values
+    - Tags array should contain objects with tagId and value properties
+    - Tags must exist in NDB before they can be assigned to databases
+    `,
     inputSchema: {
       type: 'object',
       properties: {
@@ -319,18 +385,40 @@ Provision a new database instance using NDB with intelligent parameter validatio
           items: {
             type: 'object',
             properties: {
-              tagId: { type: 'string' },
-              value: { type: 'string' }
-            }
+              tagId: {
+                type: 'string',
+                description: 'Tag ID'
+              },
+              value: {
+                type: 'string',
+                description: 'Tag value'
+              }
+            },
+            required: ['tagId', 'value']
           }
+        },
+        resetName: {
+          type: 'boolean',
+          description: 'Reset name to the provided value. When false, keeps existing name if not provided',
+          default: false
+        },
+        resetDescription: {
+          type: 'boolean',
+          description: 'Reset description to the provided value. When false, keeps existing description if not provided',
+          default: false
+        },
+        resetTags: {
+          type: 'boolean',
+          description: 'Reset tags to the provided value. When false, keeps existing tags if not provided',
+          default: false
         }
       },
       required: ['databaseId']
     }
   },
   {
-    name: 'deregister_database',
-    description: 'Deregister a database from NDB which means the database will no longer be managed by NDB. This does not delete the database from the dbserver, but removes it from NDB management. Use delete=true to also delete the database from the dbserver.',
+    name: 'remove_database',
+    description: 'Remove a database from NDB management. Note: delete and remove are mutually exclusive parameters. Use delete=true to remove the database from NDB AND physically delete it from the dbserver. Use remove=true to remove the database from NDB management only (database remains on the dbserver but is no longer managed by NDB).',
     inputSchema: {
       type: 'object',
       properties: {
@@ -340,12 +428,12 @@ Provision a new database instance using NDB with intelligent parameter validatio
         },
         delete: {
           type: 'boolean',
-          description: 'Delete the database from the dbserver',
+          description: 'Delete the database from both NDB and the dbserver (physically removes the database). Mutually exclusive with remove.',
           default: false
         },
         remove: {
           type: 'boolean',
-          description: 'Cleanup/deletion operations should be submitted',
+          description: 'Remove the database from NDB management only (database remains on dbserver). Mutually exclusive with delete.',
           default: false
         },
         deleteTimeMachine: {
@@ -476,8 +564,19 @@ Provision a new database instance using NDB with intelligent parameter validatio
     It can then be used to host one or more databases, as a provisioning or clone target
     
     **Key Features:**
-    - Automatic parameter validation and suggestions for missing required fields (suggest default values where applicable)
+    - Advanced parameter validation system providing:
+        - Core configuration validation (name, cluster, etc.)
+        - Infrastructure parameter validation (profiles, resources)
+        - Engine-specific parameter validation with requirements
+        - Detailed validation feedback for each parameter type
     - Support for both standalone and clustered deployments (for supported engines, e.g. Oracle RAC, and SQL Server Always On or FCI. It is not possible to deploy PostgreSQL clusters with this tool, use provision_database instead)
+
+    **Parameter: requiresUserValidation**
+    - Default: true (requires explicit user validation)
+    - Set to false ONLY after user has explicitly approved ALL parameters
+    - Forces a pause for user confirmation when true
+    - Prevents accidental server creation without review
+    - Must be explicitly set to false to proceed with creation
     
     **Hints**
     - Provide only essential parameters like name, software profile or time machine - other parameters will be suggested
@@ -656,8 +755,13 @@ Create a clone from a time machine using NDB with intelligent parameter validati
     - Use other tools and/or ask questions only AFTER this tool provides suggestions, if clarification is needed
 
     **Key Features:**
+    - Comprehensive parameter validation system:
+        - Core clone parameters validation (name, source, etc.)
+        - Infrastructure validation (servers, profiles, etc.)
+        - Engine-specific requirements validation
+        - Structured feedback for each parameter category
     - Clone from a specific snapshot or the latest available snapshot (if you set latestSnapshot to true, you don't need to provide a snapshotId, the latest one will be automatically picked)
-    - Validate input parameters and suggest compatible profiles, just provide the function with what you have and it will return missing parameters (don't try to guess)
+    - Smart parameter suggestion system - provide what you know and get guidance for the rest
     - You can clone to an existing authorized dbvm (createDbserver false) and then provide information about it (dbserverId and others). Pay attention to the case sensitivity. Only authorized dbvms will be suggested. 
     - You can suggest adding authorized dbvms using add_authorized_dbserver tool before calling this tool if no suitable dbvm is available.
     - You can create a new dbvm for the clone (createDbserver true) and then provide information about it. 
@@ -675,7 +779,15 @@ Create a clone from a time machine using NDB with intelligent parameter validati
     2. REVIEW: Tool shows available servers, profiles, and suggests defaults
     3. REFINE: Modify suggestions based on requirements
     4. ASK USER: Always pause and ask user for confirmation before proceeding
-    5. EXECUTE: Execute with confirmed parameters
+    5. CONFIRM: After user approval, set requiresUserValidation=false
+    6. EXECUTE: Execute with confirmed parameters
+
+    **Parameter: requiresUserValidation**
+    - Default: true (requires explicit user validation)
+    - Set to false ONLY after user has explicitly approved ALL parameters
+    - Forces a pause for user confirmation when true
+    - Prevents accidental cloning without review
+    - Must be explicitly set to false to proceed with cloning
 
     **When to Use This vs Other Tools:**
     - ✅ Use this tool FIRST for all database cloning
@@ -1000,8 +1112,67 @@ Create a clone from a time machine using NDB with intelligent parameter validati
           description: 'SLA policy ID for the target cluster. If not provided, the same SLA as the source will be used.'
         }
       },
-      required: ['timeMachineId', 'targetClusterId', 'slaId']
+      required: ['timeMachineId', 'nxClusterId', 'slaId']
     }},
+  {
+    name: 'get_tms_health_summary',
+    description: `Get an overview of the Data Protection status across all Time Machines.
+    
+    Retrieves a summary of protected and unprotected databases managed by NDB. This includes details on how many protected databases are in a critical state due to failed scheduled backups.
+    
+    **Use Cases:**
+    - Monitor overall data protection status
+    - Identify protected vs unprotected databases
+    - Identify critical Time Machines with failed backups
+    - Dashboard reporting of backup health
+    
+    **Response includes:**
+    - Total number of protected databases
+    - Total number of unprotected databases
+    - Count of databases in critical state (failed scheduled backups)
+    - Overall protection status summary
+    
+    **API:** GET /tms/health/summary
+    `,
+    inputSchema: {
+      type: 'object',
+      properties: {}
+    }
+  },
+  {
+    name: 'get_backup_health',
+    description: `Get synthetic backup health information for a specific Time Machine across all clusters.
+    
+    Provides a comprehensive view of the backup health status for a Time Machine, including health metrics for each cluster where the Time Machine is available.
+    
+    **Parameters:**
+    - **timeMachineId** (required): The ID of the Time Machine to check backup health for
+    
+    **Use Cases:**
+    - Monitor backup health for a specific Time Machine
+    - Check backup status across clusters for a Time Machine
+    - Identify Time Machines with backup issues per cluster
+    - Verify data protection status before critical operations
+    
+    **Response includes:**
+    - Overall Time Machine backup health status
+    - Per-cluster backup health information
+    - Last backup timestamp and status for each cluster
+    - Any health alerts or warnings
+    
+    **API:** GET /tms/{timeMachineId}/backup-health
+    `,
+    inputSchema: {
+      type: 'object',
+      properties: {
+        timeMachineId: {
+          type: 'string',
+          description: 'The ID of the Time Machine to get backup health information for'
+        }
+      },
+      required: ['timeMachineId']
+    }
+  },
 
   // Snapshot Management
   {
@@ -1084,6 +1255,31 @@ Create a clone from a time machine using NDB with intelligent parameter validati
         }
       },
       required: ['snapshotId']
+    }
+  },
+  {
+    name: 'replicate_snapshot',
+    description: 'Replicate a snapshot to one or more Nutanix clusters for distributed data protection and disaster recovery',
+    inputSchema: {
+      type: 'object',
+      properties: {
+        timeMachineId: {
+          type: 'string',
+          description: 'Time Machine ID containing the snapshot'
+        },
+        snapshotId: {
+          type: 'string',
+          description: 'Snapshot ID to replicate'
+        },
+        nxClusterIds: {
+          type: 'array',
+          items: {
+            type: 'string'
+          },
+          description: 'Array of Nutanix cluster IDs where snapshot should be replicated'
+        }
+      },
+      required: ['timeMachineId', 'snapshotId', 'nxClusterIds']
     }
   },
 
@@ -1170,6 +1366,7 @@ Create a clone from a time machine using NDB with intelligent parameter validati
 - **Compute**: The resources that will be allocated to the database (CPU, RAM, etc.). Compute profiles are database engine agnostic, meaning they can be used for any database engine.
 - **Network**: The network configuration that will be applied to the database (VLAN, subnet, etc.).
 - **Database_Parameter**: The database parameters that will be applied to the database (init parameters, tuning, etc.).
+- **WindowsDomain**: The Windows domain configuration for SQL Server databases (engine will always be sqlserver_database).
 
 **API-side filtering parameters:**
 - **engine**: Filter by database engine (e.g. postgres_database, oracle_database, etc.)
@@ -1210,7 +1407,7 @@ These parameters are sent directly to the NDB API to reduce the result set befor
         type: {
           type: 'string',
           description: 'Filter by profile type',
-          enum: ['Software', 'Compute', 'Network', 'Database_Parameter']
+          enum: ['Software', 'Compute', 'Network', 'Database_Parameter', 'WindowsDomain']
         },
         valueType: {
           type: 'string',
@@ -1496,6 +1693,481 @@ These parameters are sent directly to the NDB API to reduce the result set befor
       type: 'object',
       properties: {},
       required: []
+    }
+  },
+
+  // Tag Management
+  {
+    name: 'list_tags',
+    description: `Get all tags. Tags can be filtered by entity type, ID, and name.
+    
+    **Available Filters:**
+    - **entityType**: Filter by entity type - DATABASE, TIME_MACHINE, CLONE, DATABASE_SERVER
+    - **id**: Filter tags by tag ID
+    - **name**: Filter tags by tag name
+    
+    **Returned Fields:**
+    - id: Tag ID
+    - name: Tag name
+    - description: Tag description
+    - owner: Owner of the tag
+    - required: Whether the tag is required
+    - status: Tag status (ENABLED or DEPRECATED)
+    - entityType: Type of entity this tag applies to
+    - values: Number of values assigned to this tag
+    - dateCreated: Creation timestamp
+    - dateModified: Last modification timestamp
+    
+    **Use Cases:**
+    - List all available tags in the NDB system
+    - Find tags for a specific entity type (e.g., all DATABASE tags)
+    - Get tag information for assignment to entities
+    - Search for specific tags by name or ID
+    
+    **Note:** Tags must be pre-existing in NDB before they can be assigned to any entity such as databases, clones, time machines, or database servers.
+    `,
+    inputSchema: {
+      type: 'object',
+      properties: {
+        entityType: {
+          type: 'string',
+          description: 'Filter tags by entity type',
+          enum: ['DATABASE', 'TIME_MACHINE', 'CLONE', 'DATABASE_SERVER']
+        },
+        id: {
+          type: 'string',
+          description: 'Filter tags by tag ID'
+        },
+        name: {
+          type: 'string',
+          description: 'Filter tags by tag name'
+        }
+      },
+      required: []
+    }
+  },
+  {
+    name: 'create_tag',
+    description: `Create a new tag in NDB.
+    
+    **Key Features:**
+    - Create a new tag that can be assigned to various entity types
+    - Tags can be marked as required for organization purposes
+    - Tags can have ENABLED or DEPRECATED status
+    
+    **Parameters:**
+    - **name** (required): The name of the tag
+    - **entityType** (required): Type of entity this tag applies to (DATABASE, TIME_MACHINE, CLONE, DATABASE_SERVER)
+    - **description** (optional): Description for the tag
+    - **required** (optional, default: false): Whether this tag is required for entities
+    - **status** (optional, default: ENABLED): Tag status - ENABLED or DEPRECATED
+    
+    **Use Cases:**
+    - Create tags for organizing and categorizing entities
+    - Use tags for cost allocation (e.g., "CostCenter"), environment tracking (prod, dev, test), or business units
+    - Create required tags to enforce consistent tagging across entities
+    - Create tags before assigning them to databases, clones, time machines, or database servers
+    
+    **Note:** Tag names should be unique and descriptive. The entityType determines which entity types can use this tag.
+    `,
+    inputSchema: {
+      type: 'object',
+      properties: {
+        name: {
+          type: 'string',
+          description: 'The name of the tag'
+        },
+        entityType: {
+          type: 'string',
+          description: 'Type of entity this tag applies to',
+          enum: ['DATABASE', 'TIME_MACHINE', 'CLONE', 'DATABASE_SERVER']
+        },
+        description: {
+          type: 'string',
+          description: 'Description for the tag'
+        },
+        required: {
+          type: 'boolean',
+          description: 'Whether this tag is required for entities',
+          default: false
+        },
+        status: {
+          type: 'string',
+          description: 'Tag status',
+          enum: ['ENABLED', 'DEPRECATED'],
+          default: 'ENABLED'
+        }
+      },
+      required: ['name', 'entityType']
+    }
+  },
+  {
+    name: 'update_tag',
+    description: `Update an existing tag in NDB.
+    
+    **Key Features:**
+    - Update tag properties (name, description, owner, status)
+    - Change whether a tag is required or optional
+    - Enable or deprecate tags
+    
+    **Parameters:**
+    - **id** (required): The ID of the tag to update
+    - **name** (required): New name for the tag
+    - **owner** (required): Owner ID for the tag
+    - **description** (optional): New description for the tag
+    - **required** (optional): Whether this tag is required for entities
+    - **status** (optional): Tag status - ENABLED or DEPRECATED
+    
+    **Use Cases:**
+    - Rename tags for clarity or consistency
+    - Update tag descriptions to reflect current usage
+    - Change tag ownership
+    - Deprecate tags that are no longer in use
+    - Modify tag requirements as organization policies change
+    
+    **Important:** The owner parameter is required when updating a tag and must be a valid user ID in the system.
+    `,
+    inputSchema: {
+      type: 'object',
+      properties: {
+        id: {
+          type: 'string',
+          description: 'The ID of the tag to update'
+        },
+        name: {
+          type: 'string',
+          description: 'New name for the tag'
+        },
+        owner: {
+          type: 'string',
+          description: 'Owner ID for the tag'
+        },
+        description: {
+          type: 'string',
+          description: 'New description for the tag'
+        },
+        required: {
+          type: 'boolean',
+          description: 'Whether this tag is required for entities'
+        },
+        status: {
+          type: 'string',
+          description: 'Tag status',
+          enum: ['ENABLED', 'DEPRECATED']
+        }
+      },
+      required: ['id', 'name', 'owner']
+    }
+  },
+  {
+    name: 'delete_tag',
+    description: `Delete a tag from NDB.
+    
+    **Key Features:**
+    - Remove a tag from the system
+    - Tag must not be assigned to any entities before deletion
+    
+    **Parameters:**
+    - **id** (required): The ID of the tag to delete
+    
+    **Use Cases:**
+    - Remove tags that are no longer needed
+    - Clean up obsolete tag definitions
+    - Remove deprecated tags from the system
+    
+    **Important:**
+    - Before deleting a tag, ensure it is not assigned to any databases, clones, time machines, or database servers
+    - Verify tag assignments before attempting deletion to avoid errors
+    - The operation will fail if the tag is still in use
+    `,
+    inputSchema: {
+      type: 'object',
+      properties: {
+        id: {
+          type: 'string',
+          description: 'The ID of the tag to delete'
+        }
+      },
+      required: ['id']
+    }
+  },
+
+  // Storage Consumption & Monitoring
+  {
+    name: 'get_storage_overview',
+    description: `Get complete storage consumption overview across the entire NDB environment.
+    
+    Returns aggregated storage metrics for:
+    - Time Machines (snapshots and log backups)
+    - Databases and Clones
+    - Consumption across Clusters and Object stores
+    
+    **Use Cases:**
+    - Capacity planning and resource forecasting
+    - Identify storage consumption trends across the entire NDB
+    - Plan for storage expansion
+    - Monitor overall data protection footprint
+    
+    **Response includes:**
+    - Total storage used and available
+    - Breakdown by entity type (Time Machines, Databases, Clones)
+    - Storage distribution across clusters and object stores
+    - Historical trend data for capacity planning
+    
+    **API:** GET /storage/overview
+    `,
+    inputSchema: {
+      type: 'object',
+      properties: {}
+    }
+  },
+  {
+    name: 'get_tms_storage_overview',
+    description: `Get Time Machine storage consumption overview across clusters and object stores.
+    
+    Provides storage metrics for all Time Machines grouped by cluster or top Time Machines by storage consumption.
+    
+    **Parameters:**
+    - **viewType** (optional): View type for grouping - TOPTMS (top Time Machines) or CLUSTERS (default, group by cluster)
+    
+    **Use Cases:**
+    - Compare storage consumption across different Time Machines
+    - Identify which Time Machines consume the most storage
+    - Plan SLA and backup policies based on storage consumption
+    - Monitor storage trends for each Time Machine
+    
+    **Response includes:**
+    - Time Machine name and ID
+    - Total snapshots storage consumption
+    - Log backup storage consumption
+    - Storage distribution by cluster or by top consumers
+    - Associated databases count and their protection status
+    
+    **API:** GET /storage/tms/overview
+    `,
+    inputSchema: {
+      type: 'object',
+      properties: {
+        viewType: {
+          type: 'string',
+          enum: ['TOPTMS', 'CLUSTERS'],
+          default: 'CLUSTERS',
+          description: 'View type for grouping storage metrics - TOPTMS for top Time Machines, CLUSTERS (default) for cluster grouping'
+        }
+      }
+    }
+  },
+  {
+    name: 'get_tms_consumption',
+    description: `Get detailed Time Machine storage consumption breakdown for snapshots and log backups.
+    
+    Shows storage usage by backup type and cluster/object store distribution.
+    
+    **Parameters:**
+    - **timeMachineId** (required): The Time Machine ID (get from list_time_machines)
+    
+    **Use Cases:**
+    - Analyze snapshot vs log backup storage usage
+    - Identify cost optimization opportunities
+    - Plan backup retention policies
+    - Monitor storage growth patterns
+    
+    **Response includes:**
+    - Snapshot storage consumption and count
+    - Log backup storage consumption and count
+    - Storage distribution across clusters
+    - Object store usage (if configured)
+    - Retention and expiration details
+    
+    **API:** GET /storage/tms/{timeMachineId}/consumption
+    `,
+    inputSchema: {
+      type: 'object',
+      properties: {
+        timeMachineId: {
+          type: 'string',
+          description: 'The ID of the Time Machine'
+        }
+      },
+      required: ['timeMachineId']
+    }
+  },
+  {
+    name: 'get_tms_storage_trend',
+    description: `Get historical and forecasted storage trend for a Time Machine on a specific cluster.
+    
+    Provides trend analysis for capacity planning and growth forecasting.
+    
+    **Parameters:**
+    - **timeMachineId** (required): The Time Machine ID
+    - **clusterId** (required): The cluster ID hosting the Time Machine
+    - **trendEntity** (optional): Metric type - SNAPSHOT (default) or LOG_BACKUP
+    - **limitDays** (optional): Number of days for historical data (default: 30, min: 15 for future forecasts)
+    
+    **Use Cases:**
+    - Forecast storage capacity needs
+    - Identify rapid storage growth
+    - Plan storage expansion timeline
+    - Compare snapshot vs log backup growth rates
+    
+    **Response includes:**
+    - Historical storage usage data points (30 days default)
+    - Future trend forecast (if limit >= 15 days)
+    - Growth rate and trajectory
+    - Projected storage needs
+    - Anomalies and spikes in consumption
+    
+    **API:** GET /storage/tms/{tmId}/clusters/{clusterId}/trend
+    `,
+    inputSchema: {
+      type: 'object',
+      properties: {
+        timeMachineId: {
+          type: 'string',
+          description: 'The ID of the Time Machine'
+        },
+        clusterId: {
+          type: 'string',
+          description: 'The ID of the cluster'
+        },
+        trendEntity: {
+          type: 'string',
+          enum: ['SNAPSHOT', 'LOG_BACKUP'],
+          description: 'Entity type to trend (SNAPSHOT or LOG_BACKUP)',
+          default: 'SNAPSHOT'
+        },
+        limitDays: {
+          type: 'integer',
+          description: 'Number of days for historical data (minimum 15 for future trends)',
+          default: 30
+        }
+      },
+      required: ['timeMachineId', 'clusterId']
+    }
+  },
+  {
+    name: 'get_cluster_storage_trend',
+    description: `Get historical and forecasted storage trend for all Time Machines on a cluster.
+    
+    Provides cluster-wide storage trend analysis for capacity planning.
+    
+    **Parameters:**
+    - **clusterId** (required): The cluster ID
+    - **limitDays** (optional): Number of days for historical data (default: 30, min: 15 for future forecasts)
+    
+    **Use Cases:**
+    - Monitor cluster-wide storage consumption trends
+    - Plan storage expansion for entire cluster
+    - Identify which clusters have highest storage growth
+    - Forecast when cluster storage will be full
+    
+    **Response includes:**
+    - Historical storage usage for all Time Machines on cluster
+    - Aggregated storage trend
+    - Future projection and growth rate
+    - Breakdown by Time Machine (optional)
+    - Peak and average consumption metrics
+    
+    **API:** GET /storage/clusters/{clusterId}/trend
+    `,
+    inputSchema: {
+      type: 'object',
+      properties: {
+        clusterId: {
+          type: 'string',
+          description: 'The ID of the cluster'
+        },
+        limitDays: {
+          type: 'integer',
+          description: 'Number of days for historical data (minimum 15 for future trends)',
+          default: 30
+        }
+      },
+      required: ['clusterId']
+    }
+  },
+  {
+    name: 'get_source_storage_trend',
+    description: `Get historical and forecasted storage trend for a specific source (database).
+    
+    Provides per-database storage growth analysis.
+    
+    **Parameters:**
+    - **sourceId** (required): The source (database) ID
+    - **limitDays** (optional): Number of days for historical data (default: 30, min: 15 for future trends)
+    
+    **Use Cases:**
+    - Monitor individual database storage growth
+    - Identify databases with rapid growth
+    - Plan backup strategies per database
+    - Chargeback analysis by database
+    - Identify candidates for archival or cleanup
+    
+    **Response includes:**
+    - Historical storage usage (snapshots and log backups)
+    - Growth trend and rate
+    - Future capacity forecast
+    - Peak usage metrics
+    - Cleanup recommendations (if available)
+    
+    **API:** GET /storage/sources/{sourceId}/trend
+    `,
+    inputSchema: {
+      type: 'object',
+      properties: {
+        sourceId: {
+          type: 'string',
+          description: 'The ID of the source (database)'
+        },
+        limitDays: {
+          type: 'integer',
+          description: 'Number of days for historical data (minimum 15 for future trends)',
+          default: 30
+        }
+      },
+      required: ['sourceId']
+    }
+  },
+  {
+    name: 'get_clone_storage_trend',
+    description: `Get historical and forecasted storage trend for a specific clone.
+    
+    Provides clone-specific storage growth analysis for lifecycle management.
+    
+    **Parameters:**
+    - **cloneId** (required): The clone ID
+    - **limitDays** (optional): Number of days for historical data (default: 30, min: 15 for future trends)
+    
+    **Use Cases:**
+    - Track clone storage consumption over time
+    - Identify expired/unused clones consuming storage
+    - Plan clone refresh or deletion
+    - Monitor short-lived vs persistent clones
+    - Cost allocation for temporary test environments
+    
+    **Response includes:**
+    - Clone storage usage history
+    - Current storage size
+    - Growth since clone creation
+    - Estimated lifecycle storage costs
+    - Recommendations for cleanup or refresh
+    
+    **API:** GET /storage/clones/{cloneId}/trend
+    `,
+    inputSchema: {
+      type: 'object',
+      properties: {
+        cloneId: {
+          type: 'string',
+          description: 'The ID of the clone'
+        },
+        limitDays: {
+          type: 'integer',
+          description: 'Number of days for historical data (minimum 15 for future trends)',
+          default: 30
+        }
+      },
+      required: ['cloneId']
     }
   }
 ];

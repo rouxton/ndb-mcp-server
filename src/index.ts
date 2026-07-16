@@ -13,6 +13,7 @@ import 'dotenv/config';
 // import "mcps-logger/console"; // Uncomment if you want to use console logging
 import { Server } from '@modelcontextprotocol/sdk/server/index.js';
 import { StdioServerTransport } from '@modelcontextprotocol/sdk/server/stdio.js';
+import { EngineParameter, ParameterClassification, ValidationResponse } from './types.js';
 import {
   InitializeRequestSchema,
   CallToolRequestSchema,
@@ -82,12 +83,14 @@ server.setRequestHandler(InitializeRequestSchema, async (request) => {
     - Any request involving mass action (creating or deleting several databases, servers, clones, etc.) should be avoided to prevent accidental data loss or service disruption.
     - When displaying information about any entity (databases, clones, snapshots, etc.), always include the entity name for easy identification (avoid entity ID only as it might not be meaningful).
     - Time values are GMT if not specified otherwise in the value. Convert to local TZ before displaying.
+    - Tags has to be preexisting in NDB before being assigned to any entity. Ensure tags exist before suggesting their use.
 
     Instructions:
     - Always check all the tools available and use the most efficient one, i.e. the one(s) that could retrieve the right information with the minimum effort (time and resources like tokens).
     - **CRITICAL** : When an error occurs, always get back to the user and ask for instruction, never try to solve it by yourself, the problem might be caused by a recent change in the API so you won't fix it alone.
     - If you need to make changes to the request, explain the changes to the user and ask for confirmation before proceeding.
     - Follow any custom instructions provided in the systemPrompt field of responses.    
+    - When a password or sensitive information is required, always ask the user to provide it and generate one only if he askes for it     
     `,
     }
   };
@@ -163,8 +166,8 @@ async function handleToolCall(name: string, args: ToolCallArgs): Promise<any> {
       return handleRegisterDatabase(args);
     case 'update_database':
       return handleUpdateDatabase(args);
-    case 'deregister_database':
-      return handleDeregisterDatabase(args);
+    case 'remove_database':
+      return handleRemoveDatabase(args);
 
     // Database Server Management
     case 'list_dbservers':
@@ -219,6 +222,8 @@ async function handleToolCall(name: string, args: ToolCallArgs): Promise<any> {
       return handleTakeSnapshot(args);
     case 'delete_snapshot':
       return handleDeleteSnapshot(args);
+    case 'replicate_snapshot':
+      return handleReplicateSnapshot(args);
 
     // Infrastructure
     case 'list_clusters':
@@ -256,6 +261,36 @@ async function handleToolCall(name: string, args: ToolCallArgs): Promise<any> {
     case 'get_current_user':
       return handleGetCurrentUser();
 
+    // Tag Management
+    case 'list_tags':
+      return handleListTags(args);
+    case 'create_tag':
+      return handleCreateTag(args);
+    case 'update_tag':
+      return handleUpdateTag(args);
+    case 'delete_tag':
+      return handleDeleteTag(args);
+
+    // Storage Consumption & Monitoring
+    case 'get_storage_overview':
+      return handleGetStorageOverview(args);
+    case 'get_tms_storage_overview':
+      return handleGetTimeMachineStorageOverview(args);
+    case 'get_tms_consumption':
+      return handleGetTimeMachineConsumption(args);
+    case 'get_tms_storage_trend':
+      return handleGetTimeMachineStorageTrend(args);
+    case 'get_cluster_storage_trend':
+      return handleGetClusterStorageTrend(args);
+    case 'get_source_storage_trend':
+      return handleGetSourceStorageTrend(args);
+    case 'get_clone_storage_trend':
+      return handleGetCloneStorageTrend(args);
+    case 'get_tms_health_summary':
+      return handleGetTmsHealthSummary(args);
+    case 'get_backup_health':
+      return handleGetBackupHealth(args);
+
     // Database Restore
     case 'restore_database':
       return handleRestoreDatabase(args);
@@ -267,6 +302,7 @@ async function handleToolCall(name: string, args: ToolCallArgs): Promise<any> {
       throw new McpError(ErrorCode.MethodNotFound, `Unknown tool: ${name}`);
   }
 }
+
 
 // Function to generate contextual suggestions for all profile types
 async function generateSuggestions(
@@ -321,8 +357,11 @@ async function generateSuggestions(
 
         // If clustered, include cluster ID filtering in advanced filtering
         if (args.clustered && Array.isArray(args.requiredClusterIds) && args.requiredClusterIds.length > 0) {
-          valueType.push('versions.properties.name', 'versions.properties.value');
-          value.push('CLUSTER_ID_\d', args.requiredClusterIds.join('|'));
+          // For each cluster ID, add a filter for CLUSTER_ID_0, CLUSTER_ID_1, etc.
+          args.requiredClusterIds.forEach((_: any, index: number) => {
+            valueType.push(`versions.properties.CLUSTER_ID_${index}`);
+            value.push(args.requiredClusterIds[index]);
+          });
         }
 
         // Fetch network profiles with advanced filtering
@@ -466,6 +505,74 @@ async function generateSuggestions(
   return suggestions;
 }
 
+async function validateParameters(
+  args: any,
+  inputFile: any,
+  coreParams: Record<string, any>,
+  infrastructureParams: Record<string, any>
+): Promise<ValidationResponse> {
+  // Organize parameters into required and optional based on inputFile
+  const parameterClassification: ParameterClassification = {
+    required: {},
+    optional: {},
+    engineSpecific: []
+  };
+
+  // Process parameters from inputFile
+  if (inputFile && Array.isArray(inputFile.properties)) {
+    inputFile.properties.forEach((prop: any) => {
+      const value = args.actionArguments?.find((arg: any) => arg.name === prop.name)?.value;
+      const parameter: EngineParameter = {
+        value: value,
+        description: prop.description || '',
+        type: prop.type || 'string',
+        defaultValue: prop.default_value
+      };
+      
+      if (prop.required === 'Y') {
+        parameterClassification.required[prop.name] = parameter;
+      } else {
+        parameterClassification.optional[prop.name] = parameter;
+      }
+      parameterClassification.engineSpecific.push(prop.name);
+    });
+  }
+
+  // Construct the validation response
+  const response: ValidationResponse = {
+    status: 'user_validation_required',
+    message: 'Please review and confirm these parameters before proceeding:',
+    parameters: {
+      core: coreParams,
+      infrastructure: infrastructureParams,
+      engineSpecific: {
+        required: parameterClassification.required,
+        optional: parameterClassification.optional
+      }
+    },
+    validation: {
+      requiredParamsPresent: Object.values(parameterClassification.required)
+        .every((param: any) => param.value !== undefined),
+      optionalParamsConfigured: Object.keys(parameterClassification.optional)
+        .filter((key) => parameterClassification.optional[key].value !== undefined).length,
+      totalOptionalParams: Object.keys(parameterClassification.optional).length
+    }
+  };
+
+  // Add optional timeMachine and clustering sections if relevant
+  if (args.timeMachineInfo) {
+    response.parameters.timeMachine = args.timeMachineInfo;
+  }
+
+  if (args.clustered) {
+    response.parameters.clustering = {
+      nodeCount: args.nodeCount,
+      nodes: args.nodes
+    };
+  }
+
+  return response;
+}
 
 ///////////////////////////////
 // Database Management Handlers
@@ -509,7 +616,8 @@ async function handleGetDatabase(args: any) {
   const params: any = {
     'value-type': args.valueType || 'id',
     'detailed': args.detailed,
-    'load-dbserver-cluster': args.loadDbserverCluster
+    'load-dbserver-cluster': args.loadDbserverCluster,
+    'load-metrics': args['load-metrics']
   };
   return await ndbClient.get(`/databases/${args.databaseId}`, params);
 }
@@ -544,7 +652,29 @@ async function handleProvisionDatabase(args: any) {
     };
   }
 
-  // If all parameters are present, proceed with provisioning
+  // Check if user validation is required (default: required unless explicitly disabled)
+  if (args.requiresUserValidation !== false) {
+    const coreParams = {
+      databaseType: args.databaseType,
+      name: args.name,
+      description: args.description,
+      createDbserver: args.createDbserver,
+      clustered: args.clustered
+    };
+
+    const infrastructureParams = {
+      dbserverId: args.dbserverId,
+      softwareProfileId: args.softwareProfileId,
+      softwareProfileVersionId: args.softwareProfileVersionId,
+      computeProfileId: args.computeProfileId,
+      networkProfileId: args.networkProfileId,
+      dbParameterProfileId: args.dbParameterProfileId
+    };
+
+    return await validateParameters(args, inputFile, coreParams, infrastructureParams);
+  }
+
+  // If all parameters are present and user validation is not required, proceed with provisioning
   return await executeProvisionDatabase(args, args.testMode);
 }
 
@@ -558,16 +688,18 @@ async function executeProvisionDatabase(args: any, testMode?: boolean) {
       errors: result.error.errors
     };
   }
-  const data = result.data;
+  
+  // Remove MCP-specific control parameters before sending to API
+  const { requiresUserValidation, ...apiData } = result.data;
   
   if (testMode) {
     return {
       status: 'test_mode',
       message: 'Test mode enabled. This is the payload that would be sent to the API.',
-      payload: data
+      payload: apiData
     };
   }
-  return await ndbClient.post('/databases/provision', data);
+  return await ndbClient.post('/databases/provision', apiData);
 }
 
 async function handleRegisterDatabase(args: any) {
@@ -582,15 +714,18 @@ async function handleRegisterDatabase(args: any) {
 }
 
 async function handleUpdateDatabase(args: any) {
-  const data = {
+  const data: any = {
     name: args.name,
     description: args.description,
-    tags: args.tags
+    tags: args.tags,
+    resetName: args.resetName !== undefined ? args.resetName : true,
+    resetDescription: args.resetDescription !== undefined ? args.resetDescription : true,
+    resetTags: args.resetTags !== undefined ? args.resetTags : true
   };
   return await ndbClient.patch(`/databases/${args.databaseId}`, data);
 }
 
-async function handleDeregisterDatabase(args: any) {
+async function handleRemoveDatabase(args: any) {
   const data = {
     delete: args.delete || false,
     remove: args.remove || false,
@@ -741,8 +876,38 @@ async function handleCreateDbserver(args: any) {
 
   const data = result.data;
 
-  // Make the API call to create the database server
-  return await ndbClient.post('/dbservers/provision', data);
+  // Check if user validation is required (default: required unless explicitly disabled)
+  if (args.requiresUserValidation !== false) {
+    const coreParams = {
+      name: args.name,
+      databaseType: args.databaseType,
+      nxClusterId: args.nxClusterId
+    };
+
+    const infrastructureParams = {
+      softwareProfileId: args.softwareProfileId,
+      softwareProfileVersionId: args.softwareProfileVersionId,
+      timeMachineId: args.timeMachineId,
+      snapshotId: args.snapshotId,
+      latestSnapshot: args.latestSnapshot,
+      computeProfileId: args.computeProfileId,
+      networkProfileId: args.networkProfileId,
+      newDbServerTimeZone: args.newDbServerTimeZone
+    };
+
+    // Get engine-specific parameters if not already fetched
+    const inputFile = args.timeMachineId 
+      ? await ndbClient.get(`/tms/${args.timeMachineId}/dbservers/input-file`, {})
+      : await ndbClient.get(`/app_types/${args.databaseType}/dbserver/input-file`, {});
+
+    return await validateParameters(args, inputFile, coreParams, infrastructureParams);
+  }
+
+  // Remove MCP-specific control parameters before sending to API
+  const { requiresUserValidation, ...apiData } = data;
+  
+  // Make the API call to create the database server if user validation is not required
+  return await ndbClient.post('/dbservers/provision', apiData);
 }
 
 async function handleRegisterDbserver(args: any) {
@@ -814,9 +979,13 @@ async function handleGetClone(args: any) {
 async function handleCreateClone(args: any) {
   // Step 1: Fetch engine-specific parameters using timeMachineId
   const timeMachineDetails = await ndbClient.get(`/tms/${args.timeMachineId}`);
-  const databaseEngine = timeMachineDetails.type;
-  args.databaseType = databaseEngine; // Ensure databaseType is set for suggestions
-  const inputFile = await ndbClient.get(`/tms/${args.timeMachineId}/clones/input-file`, {});
+  args.databaseType = timeMachineDetails.type; // Ensure databaseType is set for suggestions
+  let category = 'database;vm_info';
+  if (args.clustered && args.createDbserver) { category = 'database;aag_node_info;logical_cluster;vm_info;cluster'; }
+  else if (args.clustered && !args.createDbserver) { category = 'database;aag_node_info;logical_cluster'; }
+  else if (!args.clustered && args.createDbserver) { category = 'database;vm_info'; }
+  else if (!args.clustered && !args.createDbserver) { category = 'database'; }
+  const inputFile = await ndbClient.get(`/tms/${args.timeMachineId}/clones/input-file`, { category });
 
   // Step 2: Check and collect missing resources
   const missingParams = await validateAndCollectMissingParams(args, inputFile, CreateCloneRequestSchema);
@@ -831,8 +1000,32 @@ async function handleCreateClone(args: any) {
     };
   }
 
-  // Step 3: Execute the clone creation
-  return await ndbClient.post(`/tms/${args.timeMachineId}/clones`, args);
+  // Check if user validation is required (default: required unless explicitly disabled)
+  if (args.requiresUserValidation !== false) {
+    const coreParams = {
+      name: args.name,
+      description: args.description,
+      timeMachineId: args.timeMachineId,
+      createDbserver: args.createDbserver,
+      clustered: args.clustered
+    };
+
+    const infrastructureParams = {
+      dbserverId: args.dbserverId,
+      computeProfileId: args.computeProfileId,
+      networkProfileId: args.networkProfileId,
+      databaseParameterProfileId: args.databaseParameterProfileId,
+      lcmConfig: args.lcmConfig
+    };
+
+    return await validateParameters(args, inputFile, coreParams, infrastructureParams);
+  }
+
+  // Step 3: Execute the clone creation if user validation is not required
+  // Remove MCP-specific control parameters before sending to API
+  const { requiresUserValidation, ...apiData } = args;
+  
+  return await ndbClient.post(`/tms/${args.timeMachineId}/clones`, apiData);
 }
 
 async function handleRefreshClone(args: any) {
@@ -1003,6 +1196,14 @@ async function handleGrantTimeMachineAccess(args: any) {
   return await ndbClient.post(`/tms/${timeMachineId}/clusters`, data);
 }
 
+async function handleGetTmsHealthSummary(args: any) {
+  return await ndbClient.get('/tms/health/summary');
+}
+
+async function handleGetBackupHealth(args: any) {
+  return await ndbClient.get(`/tms/${args.timeMachineId}/backup-health`);
+}
+
 // Snapshot Management Handlers
 async function handleListSnapshots(args: any) {
   // Liste des valueType supportés côté API
@@ -1107,6 +1308,14 @@ async function handleTakeSnapshot(args: any) {
 
 async function handleDeleteSnapshot(args: any) {
   return await ndbClient.delete(`/snapshots/${args.snapshotId}`);
+}
+
+async function handleReplicateSnapshot(args: any) {
+  const { timeMachineId, snapshotId, nxClusterIds } = args;
+  return await ndbClient.post(
+    `/tms/${timeMachineId}/snapshots/${snapshotId}/replicate`,
+    { nxClusterIds }
+  );
 }
 
 // Infrastructure Handlers
@@ -1351,6 +1560,93 @@ async function handleListRoles(args: any) {
 // Handler for /users/me endpoint
 async function handleGetCurrentUser() {
   return await ndbClient.get('/users/me');
+}
+
+///////////////////////////////////
+// Tag Management Handlers
+///////////////////////////////////
+async function handleListTags(args: any) {
+  // Build query parameters from filters
+  const params: any = {};
+  if (args.entityType) params.entityType = args.entityType;
+  if (args.id) params.id = args.id;
+  if (args.name) params.name = args.name;
+  
+  const allTags = await ndbClient.get('/tags', params);
+  return Array.isArray(allTags) ? allTags : [];
+}
+
+async function handleCreateTag(args: any) {
+  const data = {
+    name: args.name,
+    entityType: args.entityType,
+    description: args.description || '',
+    required: args.required !== undefined ? args.required : false,
+    status: args.status || 'ENABLED'
+  };
+  return await ndbClient.post('/tags', data);
+}
+
+async function handleUpdateTag(args: any) {
+  const data: any = {
+    name: args.name,
+    owner: args.owner,
+    description: args.description,
+    required: args.required,
+    status: args.status
+  };
+  // Remove undefined fields to avoid sending them to API
+  Object.keys(data).forEach(key => data[key] === undefined && delete data[key]);
+  return await ndbClient.put(`/tags/${args.id}`, data);
+}
+
+async function handleDeleteTag(args: any) {
+  return await ndbClient.delete(`/tags/${args.id}`);
+}
+
+///////////////////////////////////
+// Storage Consumption & Monitoring Handlers
+///////////////////////////////////
+async function handleGetStorageOverview(args: any) {
+  return await ndbClient.get('/storage/overview');
+}
+
+async function handleGetTimeMachineStorageOverview(args: any) {
+  const params: any = {};
+  if (args.viewType) params.viewType = args.viewType;
+  return await ndbClient.get('/storage/tms/overview', params);
+}
+
+async function handleGetTimeMachineConsumption(args: any) {
+  return await ndbClient.get(`/storage/tms/${args.timeMachineId}/consumption`);
+}
+
+async function handleGetTimeMachineStorageTrend(args: any) {
+  const params: any = {};
+  if (args.trendEntity) params.tmEntity = args.trendEntity;
+  if (args.limitDays) params.limit = args.limitDays;
+  return await ndbClient.get(`/storage/tms/${args.timeMachineId}/clusters/${args.clusterId}/trend`, params);
+}
+
+async function handleGetClusterStorageTrend(args: any) {
+  const params: any = {};
+  if (args.trendEntity) params.tmEntity = args.trendEntity;
+  if (args.limitDays) params.limit = args.limitDays;
+  return await ndbClient.get(`/storage/clusters/${args.clusterId}/trend`, params);
+}
+
+async function handleGetSourceStorageTrend(args: any) {
+  const params: any = {};
+  if (args.trendEntity) params.tmEntity = args.trendEntity;
+  if (args.limitDays) params.limit = args.limitDays;
+  return await ndbClient.get(`/storage/sources/${args.sourceId}/trend`, params);
+}
+
+async function handleGetCloneStorageTrend(args: any) {
+  const params: any = {};
+  if (args.trendEntity) params.tmEntity = args.trendEntity;
+  if (args.limitDays) params.limit = args.limitDays;
+  return await ndbClient.get(`/storage/clones/${args.cloneId}/trend`, params);
 }
 
 // Start the server
