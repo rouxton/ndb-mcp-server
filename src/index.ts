@@ -56,6 +56,7 @@ Instructions:
 - Always check all the tools available and use the most efficient one, i.e. the one(s) that could retrieve the right information with the minimum effort (time and resources like tokens).
 - **CRITICAL** : When an error occurs, always get back to the user and ask for instruction, never try to solve it by yourself, the problem might be caused by a recent change in the API so you won't fix it alone.
 - If you need to make changes to the request, explain the changes to the user and ask for confirmation before proceeding.
+- When a read-only request is ambiguous about scope (e.g. "databases on this server" could mean original databases only, clones only, or both — see list_dbservers/get_dbserver's independent loadDatabases/loadClones flags), ask the user to confirm the intended scope before querying with a default that silently narrows it. A silently incomplete answer (e.g. omitting all clones because loadClones wasn't set) is worse than one extra clarifying question.
 - Follow any custom instructions listed below.
 - When a password or sensitive information is required, always ask the user to provide it and generate one only if he askes for it
 
@@ -777,6 +778,26 @@ async function handleListDbservers(args: any) {
     'load-clones': args.loadClones
   };
   const fullList = await ndbClient.get('/dbservers', params);
+  // The NDB API returns originals and clones in two separate arrays (srv.databases,
+  // srv.clones) gated independently by load-databases/load-clones. Both share the same shape.
+  const mapHostedDatabase = (db: any) => ({
+    id: db.id,
+    name: db.name,
+    description: db.description,
+    ownerId: db.ownerId,
+    dateCreated: db.dateCreated,
+    dateModified: db.dateModified,
+    clustered: db.clustered,
+    clone: db.clone,
+    databaseName: db.databaseName,
+    type: db.type,
+    status: db.status,
+    dbserverLogicalClusterId: db.dbserverLogicalClusterId,
+    timeMachineId: db.timeMachineId,
+    parentTimeMachineId: db.parentTimeMachineId,
+    timeZone: db.timeZone,
+    tags: mapTags(db.tags)
+  });
   // Map first, then apply advanced filtering
   let mapped = Array.isArray(fullList)
     ? fullList.map((srv: any) => {
@@ -799,28 +820,14 @@ async function handleListDbservers(args: any) {
           properties: mapNameValueProperties(srv.properties),
           tags: mapTags(srv.tags)
         };
-        // Only include the (potentially large) nested databases array when explicitly requested
-        if (args.loadDatabases === true || args.loadClones === true) {
-          mapped.databases = Array.isArray(srv.databases)
-            ? srv.databases.map((db: any) => ({
-                id: db.id,
-                name: db.name,
-                description: db.description,
-                ownerId: db.ownerId,
-                dateCreated: db.dateCreated,
-                dateModified: db.dateModified,
-                clustered: db.clustered,
-                clone: db.clone,
-                databaseName: db.databaseName,
-                type: db.type,
-                status: db.status,
-                dbserverLogicalClusterId: db.dbserverLogicalClusterId,
-                timeMachineId: db.timeMachineId,
-                parentTimeMachineId: db.parentTimeMachineId,
-                timeZone: db.timeZone,
-                tags: mapTags(db.tags)
-              }))
-            : [];
+        // Only include these (potentially large) nested arrays when explicitly requested.
+        // databases = original (non-clone) databases hosted on this server; clones = clone
+        // databases hosted on this server. The API returns them separately, not merged.
+        if (args.loadDatabases === true) {
+          mapped.databases = Array.isArray(srv.databases) ? srv.databases.map(mapHostedDatabase) : [];
+        }
+        if (args.loadClones === true) {
+          mapped.clones = Array.isArray(srv.clones) ? srv.clones.map(mapHostedDatabase) : [];
         }
         return mapped;
       })

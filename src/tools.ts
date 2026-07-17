@@ -423,9 +423,12 @@ inputSchema: {
   {
     name: 'list_dbservers',
     annotations: { readOnlyHint: true, openWorldHint: true },
-    description: `Get all database servers. You can include information about databases and/or clones hosted on the db server by using the loadDatabases or loadClones parameters.
+    description: `Get all database servers. loadDatabases and loadClones independently control two separate, non-overlapping result fields: loadDatabases=true populates a "databases" array with the original (non-clone) databases hosted on each server; loadClones=true populates a separate "clones" array with the clone databases hosted on each server. Neither implies the other, and they are never merged — a server can host both, either, or neither.
+
+    **If the request is ambiguous about scope (originals only, clones only, or both — e.g. "databases on this cluster", "what's running on this server") and it matters for the answer, ask the user to confirm before querying with only one of loadDatabases/loadClones true.** Defaulting silently to originals-only (or clones-only) can produce an incomplete answer the user has no way to notice.
+
     Filtering is done using valueType and value fields, which are used to filter the response sent by the NDB API, for flexible filtering.
-    
+
     **Available Filters (valueType/value pairs):**
     - **name**: name of the dbserver VM
     - **description**: description of the dbserver
@@ -435,8 +438,10 @@ inputSchema: {
     - **nxClusterId**: Nutanix cluster ID
     - **databaseType**: type of the database engine (postgres_database, oracle_database, etc.)
     - **dbserverClusterId**: ID of the logical cluster
-    - **databases**: number of databases (use valueType = "databases" and value = ">0" for dbservers with at least one database)
-    - **databases.<property>**: filter on a property of at least one database (e.g. databases.status, etc.). The nested database entries do NOT include their engine/software properties (no version here) — use properties.<name> below for the dbserver's own engine version.
+    - **databases**: number of original databases (requires loadDatabases=true; use valueType = "databases" and value = ">0" for dbservers with at least one)
+    - **databases.<property>**: filter on a property of at least one original database (e.g. databases.status, etc.). Requires loadDatabases=true. Does NOT include clones — use clones.<property> for those. The nested entries do NOT include their engine/software properties (no version here) — use properties.<name> below for the dbserver's own engine version.
+    - **clones**: number of clones (requires loadClones=true; same operators as databases above)
+    - **clones.<property>**: filter on a property of at least one clone (e.g. clones.status). Requires loadClones=true.
     - **properties.<name>**: filter on one of the dbserver's own name/value properties, e.g. properties.application_version for the database engine version (e.g. "15.6" for PostgreSQL), properties.os_version, properties.software_home. Unlike databases.status above, this is always populated regardless of loadDatabases/loadClones.
     - **tags.<tagName>**: filter on the value of a tag assigned to the dbserver
 
@@ -444,17 +449,18 @@ inputSchema: {
     - To filter by dbserver engine type: valueType = "type", value = "postgres_database"
     - To filter by status not READY: valueType = "status", value = "!READY"
     - To filter by name containing 'prod': valueType = "name", value = "*prod*"
-    - To get dbservers with at least one database: valueType = "databases", value = ">0"
-    - To get dbservers with exactly one database: valueType = "databases", value = "=1"
-    - To get dbservers with at least one database in status READY: valueType = "databases.status", value = "READY"
-    - To find PostgreSQL dbservers running engine version 15 or higher: valueType = "databaseType,properties.application_version", value = "postgres_database,>=15"
+    - To get dbservers with at least one original database: valueType = "databases", value = ">0" (with loadDatabases=true)
+    - To get dbservers with exactly one original database: valueType = "databases", value = "=1" (with loadDatabases=true)
+    - To get dbservers with at least one original database in status READY: valueType = "databases.status", value = "READY" (with loadDatabases=true)
+    - To get dbservers hosting at least one clone: valueType = "clones", value = ">0" (with loadClones=true)
+    - To find PostgreSQL dbservers running engine version 15 or higher: valueType = "databaseType,properties.application_version", value = "postgres_database,>=15" (properties is always populated, no load flag needed)
 
     Hints:
     - You can combine any number of attributes in valueType and value to filter the results. Always try to use the most specific attributes first to reduce the result set.
     - Operators: !value (not), =value (exact match), >value/<value/>=value/<=value (comparison — works on numbers, dotted versions like 15.10, and dates YYYY-MM-DD), *value*/value*/*value (contains/starts with/ends with). Combine values with & (AND) and | (OR) inside a single value, e.g. value="UP|DOWN&!PROVISIONING".
-    - Set loadDatabases or loadClones to false to avoid loading and returning the associated databases or clones arrays in the result.
-    - Use list_dbservers with loadDatabases set to true if the request asks for databases on a specific cluster. list_databases does not provide information about the dbserver, only the databases themselves.
-    - For advanced filtering on nested databases, use valueType like "databases.status" and the corresponding value.
+    - Set loadDatabases and/or loadClones to false to avoid loading and returning the corresponding array in the result — the flag you don't set stays absent from the response entirely, it does not default to an empty array with a different meaning.
+    - Use list_dbservers with loadDatabases (and/or loadClones) set to true if the request asks for databases or clones on a specific cluster. list_databases does not provide information about the dbserver, only the (original, non-clone) databases themselves — use list_clones for clones.
+    - For advanced filtering on nested entries, use valueType like "databases.status" or "clones.status" and the corresponding value.
     - ** Always use available filters ** to reduce the result set, as the NDB API can return a large number of databases, especially in large environments. This will help you find the specific database you are looking for quickly.
     - You can combine multiple filters in the same query to narrow down the results, such as filtering by type and status at the same time.
     - **Unsure of an exact property name or its value format (e.g. which engine version string to expect)?** Call this tool once with limit=1 and a filter like databaseType to sample a real dbserver's properties array before refining your filter, rather than guessing a field name.
@@ -474,12 +480,12 @@ inputSchema: {
         },
         loadDatabases: {
           type: 'boolean',
-          description: 'Load associated databases',
+          description: 'Populate a "databases" field with the original (non-clone) databases hosted on each server. Independent of loadClones — set both to true to get both.',
           default: false
         },
         loadClones: {
           type: 'boolean',
-          description: 'Load associated clones',
+          description: 'Populate a "clones" field with the clone databases hosted on each server. Independent of loadDatabases — set both to true to get both.',
           default: false
         },
         limit: {
@@ -498,7 +504,7 @@ inputSchema: {
   {
     name: 'get_dbserver',
     annotations: { readOnlyHint: true, openWorldHint: true },
-    description: 'Get full details for a single database server, identified by ID, IP, name, FQDN, or cluster identifier. Use list_dbservers with filters instead when looking at more than one server.',
+    description: 'Get full details for a single database server, identified by ID, IP, name, FQDN, or cluster identifier. Use list_dbservers with filters instead when looking at more than one server. loadDatabases and loadClones are independent: they populate separate "databases" (originals) and "clones" fields, never merged — a server can host both, either, or neither. If the request is ambiguous about scope (originals only, clones only, or both) and it matters for the answer, ask the user before defaulting to one.',
     inputSchema: {
       type: 'object',
       properties: {
@@ -514,12 +520,12 @@ inputSchema: {
         },
         loadDatabases: {
           type: 'boolean',
-          description: 'Load associated databases',
+          description: 'Populate a "databases" field with the original (non-clone) databases hosted on this server. Independent of loadClones.',
           default: false
         },
         loadClones: {
           type: 'boolean',
-          description: 'Load associated clones',
+          description: 'Populate a "clones" field with the clone databases hosted on this server. Independent of loadDatabases.',
           default: false
         }
       },
