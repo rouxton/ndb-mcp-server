@@ -72,17 +72,25 @@ Get complete info for database ID abc123
 ```
 
 ### `provision_database`
-Create a new database instance.
+Create a new database instance. Only `databaseType` and `name` are actually required — call this tool with just those (plus `createDbserver` and anything else already known) rather than researching profiles/servers first: the tool discovers and suggests software/compute/network profiles, servers, and SLA options itself, returned for review before anything is provisioned.
 
 **Parameters:**
 - `databaseType` (required): Engine type - `postgres_database`, `mysql_database`, `oracle_database`, `sqlserver_database`, `mariadb_database`, `saphana_database`, `mongodb_database`
 - `name` (required): Database instance name
-- `softwareProfileId` (required): Software profile UUID
-- `computeProfileId` (required): Compute profile UUID
-- `networkProfileId` (required): Network profile UUID
-- `nxClusterId` (required): Target cluster UUID
-- `timeMachineInfo` (optional): Time machine configuration
-- `actionArguments` (optional): Additional configuration parameters
+- `createDbserver` (optional): Whether to provision a new database server or use an existing one
+- `clustered` (optional): Clustered deployment where supported (Oracle RAC, PostgreSQL cluster, SQL Server Always On/FCI, MySQL cluster)
+- `nodeCount` / `nodes` (optional): Clustered deployment node configuration
+- `nxClusterId` / `dbserverId` (optional): Target cluster or existing database server
+- `softwareProfileId` / `softwareProfileVersionId` (optional): Software profile and version — suggested by the tool if omitted
+- `computeProfileId` / `networkProfileId` / `dbParameterProfileId` (optional): Sizing, network and engine-tuning profiles — suggested by the tool if omitted
+- `newDbServerTimeZone` (optional): Time zone for a newly created database server
+- `databaseDescription` (optional): Database instance description
+- `sshPublicKey` (optional): SSH public key for the new database server
+- `autoTuneStagingDrive` (optional): Auto-tune staging drive sizing
+- `timeMachineInfo` (optional): Time machine schedule/SLA configuration
+- `actionArguments` (optional): Additional engine-specific configuration parameters
+- `requiresUserValidation` (optional, default `true`): While true, returns suggested parameters for review instead of provisioning; must be explicitly set to `false` after the user approves every parameter to actually provision
+- `testMode` (optional): Return the payload that would be sent to the API without provisioning anything, for previewing a request
 
 **Example Usage:**
 ```
@@ -207,20 +215,19 @@ Add existing Oracle server to NDB management
 ```
 
 ### `create_dbserver`
-Create a new database server VM (without a database), from either a software profile or a time machine. Provides guided parameter suggestions, similar to `provision_database`.
+Create a new database server VM (without a database), from either a software profile or a time machine. Only `name` is actually required — call this tool with just the name (plus a software profile or time machine if already known) rather than researching profiles/servers first: the tool suggests the rest, similar to `provision_database`. Either a software profile or a time machine should end up being provided, one way or another, to create the VM.
 
 **Parameters:**
 - `name` (required): Database server VM name
-- `nxClusterId` (required): Target Nutanix cluster UUID
-- `softwareProfileId` (required unless `timeMachineId` is provided): Software profile UUID
-- `softwareProfileVersionId` (required when `softwareProfileId` is used)
-- `timeMachineId` (required unless `softwareProfileId` is provided): Source time machine UUID
-- `snapshotId` / `latestSnapshot` (one required when `timeMachineId` is used)
-- `computeProfileId` (required): Compute profile UUID
-- `networkProfileId` (required): Network profile UUID
+- `databaseType` (optional): Engine type, same values as `provision_database`
+- `nxClusterId` (optional): Target Nutanix cluster UUID — suggested by the tool if omitted
+- `softwareProfileId` / `softwareProfileVersionId` (optional): Software profile and version to build the VM from
+- `timeMachineId` (optional): Source time machine to build the VM from, as an alternative to a software profile
+- `snapshotId` / `latestSnapshot` (optional, `latestSnapshot` default `true`): Which time machine snapshot to use, when `timeMachineId` is provided
+- `computeProfileId` / `networkProfileId` (optional): Sizing and network profiles — suggested by the tool if omitted
 - `newDbServerTimeZone` (optional)
-- `actionArguments` (required): Must include a `vm_name` entry
-- `requiresUserValidation` (optional, default `true`): Pauses for confirmation unless explicitly set to `false`
+- `actionArguments` (optional): Additional configuration arguments
+- `requiresUserValidation` (optional, default `true`): While true, returns suggested parameters for review instead of creating the server; must be explicitly set to `false` after the user approves every parameter to actually provision
 
 **Example Usage:**
 ```
