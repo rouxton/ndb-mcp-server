@@ -1586,14 +1586,19 @@ async function handleGetCurrentUser() {
 // Tag Management Handlers
 ///////////////////////////////////
 async function handleListTags(args: any) {
-  // Build query parameters from filters
+  // Only entityType is a reliable server-side filter for this endpoint; the NDB API's
+  // combined id/name filtering is buggy (can cross-match the wrong entityType), so
+  // id/name are applied client-side on the full result instead.
   const params: any = {};
   if (args.entityType) params.entityType = args.entityType;
-  if (args.id) params.id = args.id;
-  if (args.name) params.name = args.name;
-  
+
   const allTags = await ndbClient.get('/tags', params);
-  return Array.isArray(allTags) ? allTags : [];
+  let tags = Array.isArray(allTags) ? allTags : [];
+
+  if (args.id) tags = tags.filter((t: any) => t.id === args.id);
+  if (args.name) tags = tags.filter((t: any) => t.name === args.name);
+
+  return tags;
 }
 
 async function handleCreateTag(args: any) {
