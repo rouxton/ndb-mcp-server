@@ -134,7 +134,8 @@ export const ProvisionDatabaseRequestSchema = z.object({
   dbserverId: z.string().optional(),
   sshPublicKey: z.string().optional(),
   autoTuneStagingDrive: z.boolean().optional(),
-  requiresUserValidation: z.boolean().default(true).optional()
+  requiresUserValidation: z.boolean().default(true).optional(),
+  testMode: z.boolean().optional()
 }).superRefine((data, ctx) => {
   // Enforce required fields (base and engine-specific)
   if (!data.databaseType) {

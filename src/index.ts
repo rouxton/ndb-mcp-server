@@ -680,8 +680,8 @@ async function executeProvisionDatabase(args: any, testMode?: boolean) {
   }
   
   // Remove MCP-specific control parameters before sending to API
-  const { requiresUserValidation, ...apiData } = result.data;
-  
+  const { requiresUserValidation, testMode: _schemaTestMode, ...apiData } = result.data;
+
   if (testMode) {
     return {
       status: 'test_mode',
@@ -716,6 +716,10 @@ async function handleUpdateDatabase(args: any) {
 }
 
 async function handleRemoveDatabase(args: any) {
+  if (args.delete && args.remove) {
+    throw new McpError(ErrorCode.InvalidParams, 'delete and remove are mutually exclusive: set only one to true.');
+  }
+
   const data = {
     delete: args.delete || false,
     remove: args.remove || false,
@@ -920,6 +924,10 @@ async function handleRegisterDbserver(args: any) {
 }
 
 async function handleDeleteDbserver(args: any) {
+  if (args.delete && args.remove) {
+    throw new McpError(ErrorCode.InvalidParams, 'delete and remove are mutually exclusive: set only one to true.');
+  }
+
   const data = {
     delete: args.delete || false,
     remove: args.remove || false,

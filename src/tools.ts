@@ -672,11 +672,11 @@ Provision a new database instance using NDB with intelligent parameter validatio
   {
     name: 'delete_dbserver',
     annotations: { readOnlyHint: false, destructiveHint: true, idempotentHint: true, openWorldHint: true },
-    description: `Deregister (delete) a database server from NDB. This operation removes the dbserver and optionally its associated VM on the infrastructure. If the request does not specifically ask for the dbserver VM to be deleted, it will only remove the dbserver from NDB management.
-    
+    description: `Deregister a database server from NDB, either by unregistering it (metadata only, VM untouched) or by physically deleting the VM and its storage. delete and remove are mutually exclusive.
+
     **Parameters:**
-    - delete: If true, deletes the dbserver VM from the cluster. Technically, delete will always be set to true so that the DBServer is removed from NDB.
-    - remove: If true, delete the dbserver VM from the infrastructure.
+    - delete: If true, physically deletes the dbserver VM and its associated storage from the infrastructure. Mutually exclusive with remove.
+    - remove: If true, unregisters the dbserver from NDB only (removes NDB metadata/management); the VM itself is left running untouched. Mutually exclusive with delete.
 
     **Behavior:**
     - Always sets softRemove to false (no soft removal).
@@ -697,11 +697,13 @@ Provision a new database instance using NDB with intelligent parameter validatio
         },
         delete: {
           type: 'boolean',
-          description: 'If true, deletes the dbserver VM from the cluster.'
+          description: 'If true, physically deletes the dbserver VM and its associated storage from the infrastructure. Mutually exclusive with remove.',
+          default: false
         },
         remove: {
           type: 'boolean',
-          description: 'If true, cleans up the dbserver from NDB.'
+          description: 'If true, unregisters the dbserver from NDB only; the VM is left running untouched. Mutually exclusive with delete.',
+          default: false
         },
         requiresUserValidation: {
           type: 'boolean',
