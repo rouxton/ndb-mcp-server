@@ -485,10 +485,10 @@ Check backup health for time machine 'sales-prod-tm' across all clusters
 List all snapshots across time machines.
 
 **Parameters:**
-- `valueType` (optional): Filter type - `type`, `status`, `protection-domain-id`, `database-node`, `snapshot-id`, `time-machine`, `latest`
-- `value` (optional): Filter value
+- `valueType` / `value` (optional): Comma-separated filter fields, mixing two kinds transparently — native API filters (`type`, `status`, `protection-domain-id`, `database-node`, `snapshot-id`, `time-machine`, `latest`) and local filters applied after fetching (`name`, `description`, `ownerId`, `dateCreated`, `dateModified`, `timeMachineId`, `tags.<tagName>`, etc.)
 - `databaseIds` (optional): Comma-separated database IDs
-- `limit` (optional): Number of snapshots to return (default: 100)
+- `limit` (optional): Maximum number of results to return, applied after filtering. Omit to return all matches.
+- `offset` (optional, default `0`): Number of results to skip before applying `limit`
 
 **Example Usage:**
 ```
@@ -592,6 +592,8 @@ List all profiles (software, compute, network, database parameter, Windows domai
 - `engine` (optional): Filter by database engine
 - `type` (optional): Profile type - `Software`, `Compute`, `Network`, `Database_Parameter`, `WindowsDomain`
 - `valueType` / `value` (optional): Advanced comma-separated filtering on returned fields, including version properties (e.g. `versions.published`)
+- `limit` (optional): Maximum number of results to return, applied after filtering. Omit to return all matches.
+- `offset` (optional, default `0`): Number of results to skip before applying `limit`
 
 **Example Usage:**
 ```
@@ -670,6 +672,9 @@ Get list of all alerts.
 **Parameters:**
 - `resolved` (optional): Filter by resolution status
 - `timeInterval` (optional): Time interval filter
+- `valueType` / `value` (optional): Comma-separated filter on returned fields (`status`, `severity`, `type`, `entityType`, `entityId`, `entityName`, `dateCreated`, `resolved`, `acknowledged`, etc.)
+- `limit` (optional): Maximum number of results to return, applied after filtering. Omit to return all matches.
+- `offset` (optional, default `0`): Number of results to skip before applying `limit`
 
 **Example Usage:**
 ```
@@ -696,6 +701,8 @@ List all NDB users, with optional filtering.
 
 **Parameters:**
 - `valueType` / `value` (optional): Comma-separated filter on `username`, `email`, `isExternalAuth`, `passwordExpired`
+- `limit` (optional): Maximum number of results to return, applied after filtering. Omit to return all matches.
+- `offset` (optional, default `0`): Number of results to skip before applying `limit`
 
 **Example Usage:**
 ```
