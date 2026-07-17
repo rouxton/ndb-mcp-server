@@ -72,7 +72,7 @@ Get complete info for database ID abc123
 ```
 
 ### `provision_database`
-Create a new database instance. Only `databaseType` and `name` are actually required — call this tool with just those (plus `createDbserver` and anything else already known) rather than researching profiles/servers first: the tool discovers and suggests software/compute/network profiles, servers, and SLA options itself, returned for review before anything is provisioned.
+Create a new database instance. Only `databaseType` and `name` are actually required — call this tool with just those (plus `createDbserver` and anything else already known) rather than researching profiles/servers/SLAs first: the tool discovers and suggests software/compute/network profiles, servers, and SLA options itself, returned for review before anything is provisioned.
 
 **Parameters:**
 - `databaseType` (required): Engine type - `postgres_database`, `mysql_database`, `oracle_database`, `sqlserver_database`, `mariadb_database`, `saphana_database`, `mongodb_database`

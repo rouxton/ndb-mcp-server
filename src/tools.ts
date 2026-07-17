@@ -207,7 +207,7 @@ inputSchema: {
     description: `Provision a new database instance in NDB (greenfield), with an associated time machine for backups and recovery, and optionally a new database server or cluster.
 
     **Workflow:**
-    Call this tool immediately with the parameters already known (databaseType, name, createDbserver, and anything else from the request), rather than researching with list_dbservers/list_databases/list_profiles first — the tool discovers and suggests available servers, profiles, and configurations as part of its own response. If it's unclear whether a new DB server should be created (createDbserver), ask the user before calling.
+    Call this tool immediately with the parameters already known (databaseType, name, createDbserver, and anything else from the request), rather than researching with list_dbservers/list_databases/list_profiles/list_slas first — the tool discovers and suggests available servers, profiles, and SLA options as part of its own response. If it's unclear whether a new DB server should be created (createDbserver), ask the user before calling.
     The tool then returns suggested profiles/servers/SLA options for review; refine parameters based on user feedback, get explicit user approval of the final configuration, and only then set requiresUserValidation=false to execute.
 
     **Provisioning options:**
