@@ -31,6 +31,37 @@ import {
   generateSystemPrompt
 } from './custom_instructions.js';
 
+// Load custom instructions before constructing the server: the policy text below
+// is passed to the SDK via the `instructions` option, negotiated during initialize.
+const customInstructionsConfig = loadCustomInstructions();
+
+const serverInstructions = `NDB MCP Server for managing Nutanix Database Service (NDB) with custom instructions support.
+It provides multiple tools to manage databases, clones, snapshots, and infrastructure through natural language commands.
+
+Custom Instructions Support:
+- Supports custom behavioral instructions via environment variables
+
+Hints:
+- Most of the request asking for information about databases will go either through list_databases or list_dbservers, the latter being able to provide information about databases running on a specific dbserver, and thus also aother information like the cluster
+- Use the most specific attributes first to reduce the result set.
+- Combine multiple filters in the same query to narrow down the results.
+- If a request or action fails, never try to fall back to a more generic tool, always get back to the user with the error message and ask him if he wants to fix the request or to retry (for instance if it was a network transient issue).
+- This MCP server does not provide tools to configure NDB itself, such as creating users or configuring profiles. It is focused on database management, clones, snapshots, and infrastructure operations. Configure NDB using the official NDB UI or CLI.
+- Any request involving mass action (creating or deleting several databases, servers, clones, etc.) should be avoided to prevent accidental data loss or service disruption.
+- When displaying information about any entity (databases, clones, snapshots, etc.), always include the entity name for easy identification (avoid entity ID only as it might not be meaningful).
+- Time values are GMT if not specified otherwise in the value. Convert to local TZ before displaying.
+- Tags has to be preexisting in NDB before being assigned to any entity. Ensure tags exist before suggesting their use.
+
+Instructions:
+- Always check all the tools available and use the most efficient one, i.e. the one(s) that could retrieve the right information with the minimum effort (time and resources like tokens).
+- **CRITICAL** : When an error occurs, always get back to the user and ask for instruction, never try to solve it by yourself, the problem might be caused by a recent change in the API so you won't fix it alone.
+- If you need to make changes to the request, explain the changes to the user and ask for confirmation before proceeding.
+- Follow any custom instructions listed below.
+- When a password or sensitive information is required, always ask the user to provide it and generate one only if he askes for it
+
+${generateSystemPrompt(customInstructionsConfig)}
+`;
+
 // Create the MCP server
 const server = new Server(
   {
@@ -42,18 +73,19 @@ const server = new Server(
     // at registration time unless that capability is declared here.
     capabilities: {
       tools: {}
-    }
+    },
+    // Global server policy, surfaced to the client via initialize's `instructions` field
+    // rather than serverInfo.description (which is implementation metadata, not agent guidance).
+    instructions: serverInstructions
   }
 );
 
-// Initialize NDB client and custom instructions
+// Initialize NDB client
 let ndbClient: NDBClient;
-let customInstructionsConfig: any;
 
 try {
   ndbClient = createNDBClient();
-  customInstructionsConfig = loadCustomInstructions();
-  
+
   console.error('✅ NDB MCP Server initialized successfully');
   if (customInstructionsConfig.instructions.length > 0) {
     console.error(`📋 Loaded ${customInstructionsConfig.instructions.length} custom instructions`);
