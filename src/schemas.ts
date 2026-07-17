@@ -262,6 +262,7 @@ export const RestoreDatabaseRequestSchema = z.object({
     "timestamp must be a valid ISO 8601 date-time string"
   ),
   snapshotId: z.string().optional(),
+  requiresUserValidation: z.boolean().default(true).optional(),
   actionArguments: z.array(
     z.object({
       name: z.enum(["sameLocation", "newLocationPath"]),

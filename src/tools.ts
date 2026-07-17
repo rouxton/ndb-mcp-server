@@ -456,6 +456,11 @@ Provision a new database instance using NDB with intelligent parameter validatio
           type: 'boolean',
           description: 'Delete associated time machine',
           default: false
+        },
+        requiresUserValidation: {
+          type: 'boolean',
+          description: 'When true (default), returns the operation details for review instead of executing. Must be explicitly set to false, after user confirmation, to actually remove the database.',
+          default: true
         }
       },
       required: ['databaseId']
@@ -480,7 +485,13 @@ Provision a new database instance using NDB with intelligent parameter validatio
     - userPitrTimestamp must be using the following format: YYYY-MM-DD HH:mm:ss. It is using GMT so convert it to your local timezone before using it.
     - Ensure the database is in a state that allows restoration.
     - Validate the restore operation using the returned status.
-    - If an error occur, stop and wait for instructions.`,
+    - If an error occur, stop and wait for instructions.
+
+    **Parameter: requiresUserValidation**
+    - Default: true (requires explicit user validation)
+    - While true, returns the restore parameters for review instead of executing
+    - Must be explicitly set to false, after user confirmation, to actually restore the database
+    - Restoring overwrites the current state of the database with the point-in-time or snapshot data`,
     inputSchema: zodToJsonSchema(RestoreDatabaseRequestSchema)
   },
   // Database Server Management
@@ -671,7 +682,12 @@ Provision a new database instance using NDB with intelligent parameter validatio
     - Always sets softRemove to false (no soft removal).
     - Always sets deleteVgs and deleteVmSnapshots to true.
 
-    **API:** DELETE /dbservers/{dbserverId}`,
+    **API:** DELETE /dbservers/{dbserverId}
+
+    **Parameter: requiresUserValidation**
+    - Default: true (requires explicit user validation)
+    - While true, returns the operation details for review instead of executing
+    - Must be explicitly set to false, after user confirmation, to actually deregister the dbserver`,
     inputSchema: {
       type: 'object',
       properties: {
@@ -686,6 +702,11 @@ Provision a new database instance using NDB with intelligent parameter validatio
         remove: {
           type: 'boolean',
           description: 'If true, cleans up the dbserver from NDB.'
+        },
+        requiresUserValidation: {
+          type: 'boolean',
+          description: 'When true (default), returns the operation details for review instead of executing. Must be explicitly set to false, after user confirmation, to actually deregister the dbserver.',
+          default: true
         }
       },
       required: ['dbserverId']
@@ -890,6 +911,11 @@ Create a clone from a time machine using NDB with intelligent parameter validati
 
     **Instructions:**
     - Provide the clone ID and specify whether to delete the database server.
+
+    **Parameter: requiresUserValidation**
+    - Default: true (requires explicit user validation)
+    - While true, returns the operation details for review instead of executing
+    - Must be explicitly set to false, after user confirmation, to actually delete the clone
     `,
     inputSchema: {
       type: 'object',
@@ -907,6 +933,11 @@ Create a clone from a time machine using NDB with intelligent parameter validati
           type: 'boolean',
           description: 'Remove the database server VM',
           default: false
+        },
+        requiresUserValidation: {
+          type: 'boolean',
+          description: 'When true (default), returns the operation details for review instead of executing. Must be explicitly set to false, after user confirmation, to actually delete the clone.',
+          default: true
         }
       },
       required: ['cloneId']
@@ -1320,13 +1351,23 @@ Create a clone from a time machine using NDB with intelligent parameter validati
   {
     name: 'delete_snapshot',
     annotations: { readOnlyHint: false, destructiveHint: true, idempotentHint: true, openWorldHint: true },
-    description: 'Delete a snapshot',
+    description: `Delete a snapshot.
+
+    **Parameter: requiresUserValidation**
+    - Default: true (requires explicit user validation)
+    - While true, returns the operation details for review instead of executing
+    - Must be explicitly set to false, after user confirmation, to actually delete the snapshot`,
     inputSchema: {
       type: 'object',
       properties: {
         snapshotId: {
           type: 'string',
           description: 'Snapshot ID'
+        },
+        requiresUserValidation: {
+          type: 'boolean',
+          description: 'When true (default), returns the operation details for review instead of executing. Must be explicitly set to false, after user confirmation, to actually delete the snapshot.',
+          default: true
         }
       },
       required: ['snapshotId']
@@ -1975,6 +2016,11 @@ These parameters are sent directly to the NDB API to reduce the result set befor
     - Before deleting a tag, ensure it is not assigned to any databases, clones, time machines, or database servers
     - Verify tag assignments before attempting deletion to avoid errors
     - The operation will fail if the tag is still in use
+
+    **Parameter: requiresUserValidation**
+    - Default: true (requires explicit user validation)
+    - While true, returns the operation details for review instead of executing
+    - Must be explicitly set to false, after user confirmation, to actually delete the tag
     `,
     inputSchema: {
       type: 'object',
@@ -1982,6 +2028,11 @@ These parameters are sent directly to the NDB API to reduce the result set befor
         id: {
           type: 'string',
           description: 'The ID of the tag to delete'
+        },
+        requiresUserValidation: {
+          type: 'boolean',
+          description: 'When true (default), returns the operation details for review instead of executing. Must be explicitly set to false, after user confirmation, to actually delete the tag.',
+          default: true
         }
       },
       required: ['id']

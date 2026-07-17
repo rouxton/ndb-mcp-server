@@ -721,6 +721,16 @@ async function handleRemoveDatabase(args: any) {
     remove: args.remove || false,
     deleteTimeMachine: args.deleteTimeMachine || false
   };
+
+  if (args.requiresUserValidation !== false) {
+    return {
+      status: 'user_validation_required',
+      message: 'This action is destructive and cannot be easily undone. Review the details below and resubmit with requiresUserValidation=false to proceed.',
+      operation: 'remove_database',
+      parameters: { databaseId: args.databaseId, ...data }
+    };
+  }
+
   return await ndbClient.delete(`/databases/${args.databaseId}`, data);
 }
 
@@ -735,11 +745,22 @@ async function handleRestoreDatabase(args: any) {
   }
 
   const data = result.data;
-  return await ndbClient.post(`/databases/${data.databaseId}/restore`, {
+  const payload = {
     userPitrTimestamp: data.userPitrTimestamp,
     snapshotId: data.snapshotId,
     actionArguments: data.actionArguments
-  });
+  };
+
+  if (data.requiresUserValidation !== false) {
+    return {
+      status: 'user_validation_required',
+      message: 'This action overwrites the current state of the database and cannot be undone. Review the details below and resubmit with requiresUserValidation=false to proceed.',
+      operation: 'restore_database',
+      parameters: { databaseId: data.databaseId, ...payload }
+    };
+  }
+
+  return await ndbClient.post(`/databases/${data.databaseId}/restore`, payload);
 }
 
 
@@ -906,6 +927,16 @@ async function handleDeleteDbserver(args: any) {
     deleteVgs: true,
     deleteVmSnapshots: true
   };
+
+  if (args.requiresUserValidation !== false) {
+    return {
+      status: 'user_validation_required',
+      message: 'This action is destructive and cannot be easily undone. Review the details below and resubmit with requiresUserValidation=false to proceed.',
+      operation: 'delete_dbserver',
+      parameters: { dbserverId: args.dbserverId, ...data }
+    };
+  }
+
   return await ndbClient.delete(`/dbservers/${args.dbserverId}`, data);
 }
 
@@ -1012,6 +1043,16 @@ async function handleDeleteClone(args: any) {
     remove: args.remove || false,
     deleteTimeMachine: args.deleteTimeMachine || false
   };
+
+  if (args.requiresUserValidation !== false) {
+    return {
+      status: 'user_validation_required',
+      message: 'This action is destructive and cannot be easily undone. Review the details below and resubmit with requiresUserValidation=false to proceed.',
+      operation: 'delete_clone',
+      parameters: { cloneId: args.cloneId, ...data }
+    };
+  }
+
   return await ndbClient.delete(`/clones/${args.cloneId}`, data);
 }
 
@@ -1265,6 +1306,15 @@ async function handleTakeSnapshot(args: any) {
 }
 
 async function handleDeleteSnapshot(args: any) {
+  if (args.requiresUserValidation !== false) {
+    return {
+      status: 'user_validation_required',
+      message: 'This action is destructive and cannot be easily undone. Review the details below and resubmit with requiresUserValidation=false to proceed.',
+      operation: 'delete_snapshot',
+      parameters: { snapshotId: args.snapshotId }
+    };
+  }
+
   return await ndbClient.delete(`/snapshots/${args.snapshotId}`);
 }
 
@@ -1555,6 +1605,15 @@ async function handleUpdateTag(args: any) {
 }
 
 async function handleDeleteTag(args: any) {
+  if (args.requiresUserValidation !== false) {
+    return {
+      status: 'user_validation_required',
+      message: 'This action is destructive and cannot be easily undone. Review the details below and resubmit with requiresUserValidation=false to proceed.',
+      operation: 'delete_tag',
+      parameters: { id: args.id }
+    };
+  }
+
   return await ndbClient.delete(`/tags/${args.id}`);
 }
 
