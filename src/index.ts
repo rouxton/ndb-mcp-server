@@ -607,7 +607,7 @@ async function handleGetDatabase(args: any) {
     'value-type': args.valueType || 'id',
     'detailed': args.detailed,
     'load-dbserver-cluster': args.loadDbserverCluster,
-    'load-metrics': args['load-metrics']
+    'load-metrics': args.loadMetrics
   };
   return await ndbClient.get(`/databases/${args.databaseId}`, params);
 }

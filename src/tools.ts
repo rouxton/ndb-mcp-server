@@ -136,7 +136,7 @@ inputSchema: {
     - Linked databases information with creation details
     - Complete time machine details (when detailed=true)
     - Resource utilization and extended metadata
-    - Storage metrics including capacity and usage (when load-metrics=true)
+    - Storage metrics including capacity and usage (when loadMetrics=true)
 
     **Database Properties (engine-specific):**
     - Oracle: PDB/CDB configuration, tablespace details, archive settings
@@ -149,18 +149,18 @@ inputSchema: {
     - linkedDatabases array: shows user vs system-created databases (info.created_by)
     - dbservers collection: hosting infrastructure details
 
-    **Storage Metrics (when load-metrics=true):**
+    **Storage Metrics (when loadMetrics=true):**
     - Storage capacity of the database
     - Storage currently used by the database
 
     **Search Options with Examples:**
     - By ID (most precise): databaseId="a1b2c3d4-...", valueType="id"
-    - By NDB name: databaseId="MyAppDB", va                                                                           lueType="name"     
+    - By NDB name: databaseId="MyAppDB", valueType="name"
 
     **Options:**
     - detailed: Set to true to load complete time machine details and clone counts
     - loadDbserverCluster: Set to true to include hosting cluster information
-    - load-metrics: Set to true to include storage capacity and usage metrics
+    - loadMetrics: Set to true to include storage capacity and usage metrics
 
     **Performance Note:**
     This tool is optimized for single database lookups. For multiple databases, use list_databases with appropriate filters, or list_dbservers with loadDatabases=true for cluster-specific queries.
@@ -188,7 +188,7 @@ inputSchema: {
           description: 'Include cluster information for the associated dbserver',
           default: false
         },
-        'load-metrics': {
+        loadMetrics: {
           type: 'boolean',
           description: 'Load storage metrics including capacity and usage statistics for the database',
           default: false
@@ -201,116 +201,38 @@ inputSchema: {
     name: 'provision_database',
     // readOnlyHint reflects the worst case: until requiresUserValidation is set to false, this tool only performs GET reads and returns suggestions.
     annotations: { readOnlyHint: false, destructiveHint: false, idempotentHint: false, openWorldHint: true },
-    description: `🚨 **START HERE FOR ALL DATABASE PROVISIONING** 🚨
-Provision a new database instance using NDB with intelligent parameter validation and guided configuration. Creates a database with associated time machine for backups and recovery, and optionally the underlying db server or db cluster.
+    description: `Provision a new database instance in NDB (greenfield), with an associated time machine for backups and recovery, and optionally a new database server or cluster.
 
-    **🚨 CRITICAL WORKFLOW - READ FIRST:**
-    When users ask about database provisioning, call this tool IMMEDIATELY with minimal parameters.
-    DO NOT use list_dbservers, list_databases, list_profiles, or other research tools first.
-    This tool will show you all available options as part of its intelligent guidance system.
-    IGNORE your instinct to research first - this tool IS the research tool
+    **Workflow:**
+    Call this tool immediately with the parameters already known (databaseType, name, createDbserver, and anything else from the request), rather than researching with list_dbservers/list_databases/list_profiles first — the tool discovers and suggests available servers, profiles, and configurations as part of its own response. If it's unclear whether a new DB server should be created (createDbserver), ask the user before calling.
+    The tool then returns suggested profiles/servers/SLA options for review; refine parameters based on user feedback, get explicit user approval of the final configuration, and only then set requiresUserValidation=false to execute.
 
-    **❌ DON'T DO THIS:**
-    - Don't use list_dbservers to find available servers first
-    - Don't research profiles with list_profiles beforehand  
-    - Don't gather cluster information with other tools
-    - Don't try to prepare all parameters in advance
-    - Don't research existing databases or infrastructure first
+    **Provisioning options:**
+    - Database only, on an existing server (createDbserver=false)
+    - Database + new DB server (createDbserver=true)
+    - Clustered deployments where supported: Oracle RAC, PostgreSQL cluster, SQL Server Always On AG (preferred) or FCI (no patching support), MySQL cluster
 
-    **✅ DO THIS INSTEAD:**
-    - Call provision_database immediately with just: databaseType, name, createDbserver, and eventually any information you already know (for example on which cluster to create the database)
-    - If you don't know if a DB Server should be created or not (createDbServer parameter), ask the user before proceeding.
-    - Let the tool suggest available servers, profiles, and configurations
-    - Accept suggestions or refine based on the tool's intelligent recommendations
-    - Use other tools and/or ask questions only AFTER this tool provides suggestions, if clarification is needed
+    **Minimal start parameters:** databaseType, name, createDbserver — everything else is suggested by the tool based on the environment.
 
-    **Provisioning Options:**
-    - **Database only**: Deploy on existing DB server (createDbserver=false, tool will suggest available servers)
-    - **Database + DB Server**: Create new DB server and database together (createDbserver=true)
-    - **Clustered deployments**: Support for Oracle RAC, PostgreSQL cluster, SQL Server Always On AG (preferred)/FCI(patching not supported), MySQL cluster
-
-    **Key Features:**
-    - Structured parameter validation system that provides:
-        - Core parameter validation (name, type, etc.)
-        - Infrastructure parameter validation (profiles, server options)
-        - Engine-specific parameter validation with clear requirements
-        - Comprehensive validation feedback for each parameter category
-    - Intelligent discovery of available DB servers, profiles, and clusters
-    - Support for both standalone and clustered deployments (for supported engines)
-    - Flexible profile assignment (software, compute, network, database parameter)
-    - Guided configuration - provide minimal details and get comprehensive suggestions
-
-    **Minimal Start Parameters (provide these first):**
-    - **databaseType**: Database engine (postgres_database, oracle_database, etc.)
-    - **name**: Database instance name
-    - **createDbserver**: true (new server) or false (use existing server)
-    
-    All other parameters will be suggested by the tool based on your environment.
-
-    **Profile Types with Examples:**
-    - **Software Profile**: Database engine version and configuration (e.g., PostgreSQL 15.5, Oracle 19c Enterprise)
-    - **Compute Profile**: CPU, memory, and storage sizing (e.g., 4 vCPU, 16GB RAM, 500GB storage)
-    - **Network Profile**: Network settings and VLAN assignment (e.g., production VLAN, static IP)
-    - **Database Parameter Profile**: Engine-specific tuning parameters (e.g., shared_buffers, work_mem for PostgreSQL)
-
-    **Time Machine Configuration:**
-    Specify time machine settings for automated backups and retention policies, including schedule and SLA requirements. SLA policy defines the backup frequency and retention duration.
-    Development databases can use simpler schedules, without continuous backups, while production databases may require more frequent backups and longer retention.
-    Default values are part of schema definition but ask for specifics and enable different schedule based on SLA selected (for instance, if the SLA requires continuous backups, enable that in the schedule).
-
-    **CRITICAL WORKFLOW - MANDATORY STEPS:**
-    1. START: Call tool with minimal parameters, what you know from user request (databaseType, name, etc.). If you don't know if a DB Server should be created or not (createDbServer parameter), ask the user before proceeding.
-    2. REVIEW: Tool shows available suggestions for mandatory parameters:
-      - Network profiles
-      - Compute profiles
-      - Database parameter profiles
-      - SLA policies      
-      - Database engine specific options     
-    3. PAUSE: **** MANDATORY **** WAIT for user feedback on suggested parameters
-    4. REFINE: Adjust parameters based on user preferences and resubmit the task. 
-    5. VALIDATE: Tool shows final configuration summary, including non mandatory parameters. ask the user if he agrees with the configuration. 
-    6. CONFIRM: Get final user approval and set requiresUserValidation=false
-    7. EXECUTE: Only then proceed with provisioning
+    **Profile types:** Software (engine version, e.g. PostgreSQL 15.5), Compute (CPU/RAM/storage sizing), Network (VLAN/IP), Database Parameter (engine tuning, e.g. shared_buffers). Time machine settings (schedule, SLA) control backup frequency and retention — simpler schedules for development, more frequent backups and longer retention for production; enable continuous backups only if the chosen SLA requires them.
 
     **Parameter: requiresUserValidation**
-    - Default: true (requires explicit user validation)
-    - Set to false ONLY after user has explicitly approved ALL parameters
-    - Forces a pause for user confirmation when true
-    - Prevents accidental provisioning without review
-    - Must be explicitly set to false to proceed with provisioning
+    - Default: true. While true, returns suggested parameters for review instead of provisioning.
+    - Must be explicitly set to false, after the user has approved every parameter, to actually provision.
 
-    **CRITICAL INTERACTION RULES:**
-    - NEVER execute provisioning immediately after showing suggestions
-    - ALWAYS wait for explicit user validation of suggested parameters
-    - ALWAYS allow user to modify any suggested parameter
-    - If user does not explicitly approve ALL parameters, ask for their preferences
+    **When to use vs other tools:**
+    - Use this tool first for any new (greenfield) database — don't research with list_* tools beforehand.
+    - Use create_dbserver only for a database server without a database.
+    - Use register_database for an existing (brownfield) database.
 
-    **When to Use This vs Other Tools:**
-    - ✅ Use this tool FIRST for all new database provisioning (greenfield)
-    - Use create_dbserver ONLY for DB server without database
-    - Use register_database for existing databases (brownfield)
-    - Use list_* tools ONLY after this tool provides suggestions, if clarification needed
-
-    **Test Mode:**
-    Set testMode=true to return the JSON payload that would be sent to the API, without actually provisioning the database. Useful for debugging, validation, and previewing the request.
-
-    **Example Minimal Start:**
-    {
-      "databaseType": "postgres_database",
-      "name": "my-dev-postgres",
-      "requiresUserValidation": true
-    }
-    
-    The tool will then show available DB servers and suggest all other parameters.
-
-    **REMEMBER: This tool is designed to guide you through the entire provisioning process. Don't research beforehand - let it do the work!**
+    **Test mode:** Set testMode=true to return the payload that would be sent to the API without provisioning anything — useful for previewing a request.
     `,
     inputSchema: provisionDatabaseInputSchema
   },
   {
     name: 'register_database',
     annotations: { readOnlyHint: false, destructiveHint: false, idempotentHint: false, openWorldHint: true },
-    description: 'Register an existing database with NDB',
+    description: 'Register an existing (brownfield) database with NDB so it can be managed, backed up, and cloned going forward. The database and its data are left untouched on the source server; only NDB management metadata is created. Use provision_database instead to create a new database from scratch.',
     inputSchema: {
       type: 'object',
       properties: {
@@ -569,7 +491,7 @@ Provision a new database instance using NDB with intelligent parameter validatio
   {
     name: 'get_dbserver',
     annotations: { readOnlyHint: true, openWorldHint: true },
-    description: 'Get database server details',
+    description: 'Get full details for a single database server, identified by ID, IP, name, FQDN, or cluster identifier. Use list_dbservers with filters instead when looking at more than one server.',
     inputSchema: {
       type: 'object',
       properties: {
@@ -630,7 +552,7 @@ Provision a new database instance using NDB with intelligent parameter validatio
   {
     name: 'register_dbserver',
     annotations: { readOnlyHint: false, destructiveHint: false, idempotentHint: false, openWorldHint: true },
-    description: 'Register an existing database server with NDB',
+    description: 'Register an existing (brownfield) database server VM with NDB so it can be used as a provisioning or clone target. The VM itself is left untouched; only NDB management metadata is created. Use create_dbserver instead to provision a brand new VM.',
     inputSchema: {
       type: 'object',
       properties: {
@@ -774,7 +696,7 @@ Provision a new database instance using NDB with intelligent parameter validatio
   {
     name: 'get_clone',
     annotations: { readOnlyHint: true, openWorldHint: true },
-    description: 'Get clone details by ID, name, or database name',
+    description: 'Get full details for a single clone, identified by ID, name, or source database name. Use list_clones with filters instead when looking at more than one clone.',
     inputSchema: {
       type: 'object',
       properties: {
@@ -801,76 +723,29 @@ Provision a new database instance using NDB with intelligent parameter validatio
     name: 'create_clone',
     // readOnlyHint reflects the worst case: until requiresUserValidation is set to false, this tool only performs GET reads and returns suggestions.
     annotations: { readOnlyHint: false, destructiveHint: false, idempotentHint: false, openWorldHint: true },
-    description: `🚨 **START HERE FOR ALL DATABASE CLONING** 🚨
-Create a clone from a time machine using NDB with intelligent parameter validation and guided configuration. Creates a database clone with options to create a new database server or use an existing one.
+    description: `Create a database clone from a time machine, with options to create a new database server or use an existing one.
 
-    **🚨 CRITICAL WORKFLOW - READ FIRST:**
-    When users ask about database cloning, call this tool IMMEDIATELY with minimal parameters.
-    DO NOT use list_dbservers, list_databases, list_profiles, or other research tools first.
-    This tool will show you all available options as part of its intelligent guidance system.
-    IGNORE your instinct to research first - this tool IS the research tool
+    **Workflow:**
+    Call this tool immediately with the parameters already known (timeMachineId, name, createDbserver, and anything else from the request), rather than researching with list_dbservers/list_databases/list_profiles first — the tool discovers and suggests available servers, profiles, and configurations as part of its own response.
+    The tool then returns suggested servers/profiles for review; refine parameters based on user feedback, get explicit user approval of the final configuration, and only then set requiresUserValidation=false to execute.
 
-    **❌ DON'T DO THIS:**
-    - Don't use list_dbservers to find available servers first
-    - Don't research profiles with list_profiles beforehand  
-    - Don't gather cluster information with other tools
-    - Don't try to prepare all parameters in advance
-    - Don't research existing databases or infrastructure first
+    **Key features:**
+    - Clone from a specific snapshot, or set latestSnapshot=true to skip picking a snapshotId and use the latest available.
+    - To clone onto an existing server (createDbserver=false), only authorized dbservers can be used — check with get_authorized_server, or grant access first with add_authorized_server.
+    - To clone onto a new server (createDbserver=true), provide the server's configuration.
 
-    **✅ DO THIS INSTEAD:**
-    - Call create_clone immediately with just: timeMachineId, name, and basic deployment preferences (createDbserver, and eventually any information you already know, for example on which cluster to create the clone)
-    - Let the tool suggest available servers, profiles, and configurations
-    - Accept suggestions or refine based on the tool's intelligent recommendations
-    - Use other tools and/or ask questions only AFTER this tool provides suggestions, if clarification is needed
+    **Cluster requirements:**
+    By default, a clone can only be created on the same cluster as its time machine. To target a different cluster: grant access with grant_time_machine_access, wait for the time machine to replicate to that cluster, then create the clone there. Use get_time_machine_access to check which clusters already have access.
 
-    **Key Features:**
-    - Comprehensive parameter validation system:
-        - Core clone parameters validation (name, source, etc.)
-        - Infrastructure validation (servers, profiles, etc.)
-        - Engine-specific requirements validation
-        - Structured feedback for each parameter category
-    - Clone from a specific snapshot or the latest available snapshot (if you set latestSnapshot to true, you don't need to provide a snapshotId, the latest one will be automatically picked)
-    - Smart parameter suggestion system - provide what you know and get guidance for the rest
-    - You can clone to an existing authorized dbvm (createDbserver false) and then provide information about it (dbserverId and others). Pay attention to the case sensitivity. Only authorized dbvms will be suggested. 
-    - You can suggest adding authorized dbvms using add_authorized_dbserver tool before calling this tool if no suitable dbvm is available.
-    - You can create a new dbvm for the clone (createDbserver true) and then provide information about it. 
-
-    **Cluster Requirements:**
-    - By default, clones can only be created on the same cluster where the time machine is available
-    - To create a clone on a different cluster:
-      1. First grant access to the target cluster using grant_time_machine_access tool
-      2. Wait for the time machine to be replicated to the target cluster
-      3. Then create the clone on the target cluster
-    - Use list_time_machine_access to check which clusters have access to a time machine
-
-    **Guided Workflow Process:**
-    1. START: Call tool with minimal parameters (timeMachineId, name, basic preferences)
-    2. REVIEW: Tool shows available servers, profiles, and suggests defaults
-    3. REFINE: Modify suggestions based on requirements
-    4. ASK USER: Always pause and ask user for confirmation before proceeding
-    5. CONFIRM: After user approval, set requiresUserValidation=false
-    6. EXECUTE: Execute with confirmed parameters
+    **Minimal start parameters:** timeMachineId, name, createDbserver — everything else is suggested by the tool based on the environment.
 
     **Parameter: requiresUserValidation**
-    - Default: true (requires explicit user validation)
-    - Set to false ONLY after user has explicitly approved ALL parameters
-    - Forces a pause for user confirmation when true
-    - Prevents accidental cloning without review
-    - Must be explicitly set to false to proceed with cloning
+    - Default: true. While true, returns suggested parameters for review instead of cloning.
+    - Must be explicitly set to false, after the user has approved every parameter, to actually create the clone.
 
-    **When to Use This vs Other Tools:**
-    - ✅ Use this tool FIRST for all database cloning
-    - Use create_dbserver ONLY for DB server without database
-    - Use list_* tools ONLY after this tool provides suggestions, if clarification needed
-
-    **Minimal Start Parameters (provide these first):**
-    - **timeMachineId**: Source time machine ID
-    - **name**: Clone database name
-    - **createDbserver**: true (new server) or false (use existing server)
-    
-    All other parameters will be suggested by the tool based on your environment.
-
-    **REMEMBER: This tool is designed to guide you through the entire cloning process. Don't research beforehand - let it do the work! Always pause after each tool call to ask for user feedback.**
+    **When to use vs other tools:**
+    - Use this tool first for any database cloning — don't research with list_* tools beforehand.
+    - Use create_dbserver only for a database server without a database.
   `,
   inputSchema: createCloneInputSchema,
   },
@@ -995,7 +870,7 @@ Create a clone from a time machine using NDB with intelligent parameter validati
   {
     name: 'get_time_machine',
     annotations: { readOnlyHint: true, openWorldHint: true },
-    description: 'Get time machine details',
+    description: 'Get full details for a single time machine, identified by ID or name. Use list_time_machines with filters instead when looking at more than one.',
     inputSchema: {
       type: 'object',
       properties: {
@@ -1021,7 +896,7 @@ Create a clone from a time machine using NDB with intelligent parameter validati
   {
     name: 'get_time_machine_capability',
     annotations: { readOnlyHint: true, openWorldHint: true },
-    description: 'Get recovery capability of a time machine',
+    description: 'Get the recovery capability window of a time machine: the range of points in time (and, optionally, health information) a database can currently be restored to. Use before calling restore_database to confirm a target timestamp is reachable.',
     inputSchema: {
       type: 'object',
       properties: {
@@ -1282,7 +1157,7 @@ Create a clone from a time machine using NDB with intelligent parameter validati
   {
     name: 'list_snapshots',
     annotations: { readOnlyHint: true, openWorldHint: true },
-    description: 'Get list of all snapshots',
+    description: 'Get a list of snapshots, optionally filtered by database, time machine, type, or status. Use get_snapshot for full details on a single snapshot.',
     inputSchema: {
       type: 'object',
       properties: {
@@ -1310,7 +1185,7 @@ Create a clone from a time machine using NDB with intelligent parameter validati
   {
     name: 'get_snapshot',
     annotations: { readOnlyHint: true, openWorldHint: true },
-    description: 'Get snapshot details by ID',
+    description: 'Get full details for a single snapshot by ID. Use list_snapshots with filters instead when looking at more than one.',
     inputSchema: {
       type: 'object',
       properties: {
@@ -1330,7 +1205,7 @@ Create a clone from a time machine using NDB with intelligent parameter validati
   {
     name: 'take_snapshot',
     annotations: { readOnlyHint: false, destructiveHint: false, idempotentHint: false, openWorldHint: true },
-    description: 'Take a snapshot of a time machine',
+    description: 'Trigger an on-demand snapshot of a time machine outside its regular schedule. Each call creates a new, independent snapshot — repeated calls are not idempotent.',
     inputSchema: {
       type: 'object',
       properties: {
@@ -1454,7 +1329,7 @@ Create a clone from a time machine using NDB with intelligent parameter validati
   {
     name: 'get_cluster',
     annotations: { readOnlyHint: true, openWorldHint: true },
-    description: 'Get cluster details by ID',
+    description: 'Get full details for a single Nutanix cluster by ID. Use list_clusters with filters instead when looking at more than one cluster.',
     inputSchema: {
       type: 'object',
       properties: {
@@ -1469,7 +1344,7 @@ Create a clone from a time machine using NDB with intelligent parameter validati
   {
     name: 'get_cluster_by_name',
     annotations: { readOnlyHint: true, openWorldHint: true },
-    description: 'Get cluster details by name',
+    description: 'Get full details for a single Nutanix cluster by name, as an alternative to get_cluster when only the name is known.',
     inputSchema: {
       type: 'object',
       properties: {
@@ -1547,7 +1422,7 @@ These parameters are sent directly to the NDB API to reduce the result set befor
   {
     name: 'get_profile',
     annotations: { readOnlyHint: true, openWorldHint: true },
-    description: 'Get profile details by ID or name',
+    description: 'Get full details for a single profile (Software, Compute, Network, or Database_Parameter) by ID or name, including all its versions. Use list_profiles with filters instead when looking at more than one profile.',
     inputSchema: {
       type: 'object',
       properties: {
@@ -1579,7 +1454,7 @@ These parameters are sent directly to the NDB API to reduce the result set befor
   {
     name: 'list_slas',
     annotations: { readOnlyHint: true, openWorldHint: true },
-    description: 'Get list of all SLAs',
+    description: 'Get the list of all SLA policies defined in NDB, each describing a backup frequency and retention duration. Use get_sla for full details on a single policy.',
     inputSchema: {
       type: 'object',
       properties: {}
@@ -1588,7 +1463,7 @@ These parameters are sent directly to the NDB API to reduce the result set befor
   {
     name: 'get_sla',
     annotations: { readOnlyHint: true, openWorldHint: true },
-    description: 'Get SLA details by ID or name',
+    description: 'Get full details for a single SLA policy by ID or name.',
     inputSchema: {
       type: 'object',
       properties: {
@@ -1672,7 +1547,7 @@ These parameters are sent directly to the NDB API to reduce the result set befor
   {
     name: 'get_operation',
     annotations: { readOnlyHint: true, openWorldHint: true },
-    description: 'Get operation details by ID',
+    description: 'Get full details and current status for a single NDB operation (e.g. a provisioning, cloning, or restore task) by ID. Use list_operations with filters instead when looking at more than one operation.',
     inputSchema: {
       type: 'object',
       properties: {
@@ -1722,7 +1597,7 @@ These parameters are sent directly to the NDB API to reduce the result set befor
   {
     name: 'get_alert',
     annotations: { readOnlyHint: true, openWorldHint: true },
-    description: 'Get alert details by ID',
+    description: 'Get full details for a single alert by ID. Use list_alerts with filters instead when looking at more than one alert.',
     inputSchema: {
       type: 'object',
       properties: {
@@ -1770,7 +1645,7 @@ These parameters are sent directly to the NDB API to reduce the result set befor
   {
     name: 'get_user',
     annotations: { readOnlyHint: true, openWorldHint: true },
-    description: 'Get user details by user ID',
+    description: 'Get full details for a single NDB user by ID. Use list_users with filters instead when looking at more than one user, or get_current_user for the authenticated user\'s own account.',
     inputSchema: {
       type: 'object',
       properties: {
