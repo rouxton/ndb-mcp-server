@@ -160,11 +160,13 @@ Get list of all database servers.
 **Parameters:**
 - `valueType` (optional): Filter type - `ip`, `name`, `vm-cluster-name`, `vm-cluster-uuid`, `dbserver-cluster-id`, `nx-cluster-id`, `fqdn`
 - `value` (optional): Filter value corresponding to valueType
-- `loadDatabases` (optional): Load associated databases (boolean)
-- `loadClones` (optional): Load associated clones (boolean)
+- `loadDatabases` (optional): Populate a `databases` field with the original (non-clone) databases hosted on each server (boolean)
+- `loadClones` (optional): Populate a separate `clones` field with the clone databases hosted on each server (boolean)
 - `detailed` (optional): Load entities with entire details (boolean)
 - `limit` (optional): Maximum number of results to return, applied after filtering. Omit to return all matches.
 - `offset` (optional, default `0`): Number of results to skip before applying `limit`
+
+`loadDatabases` and `loadClones` are independent — set both to see both, or just one if the request is unambiguously scoped to originals or clones only. They are never merged into a single list. If the request doesn't make the scope clear, confirm with the user before defaulting to one.
 
 **Example Usage:**
 ```
@@ -178,8 +180,8 @@ Get database server details.
 **Parameters:**
 - `dbserverId` (required): Database server ID or other identifier
 - `valueType` (optional): Type of identifier - `id`, `ip`, `name`, `vm-cluster-name`, `vm-cluster-uuid`, `dbserver-cluster-id`, `nx-cluster-id`, `fqdn`
-- `loadDatabases` (optional): Load associated databases (boolean)
-- `loadClones` (optional): Load associated clones (boolean)
+- `loadDatabases` (optional): Populate a `databases` field with the original (non-clone) databases hosted on this server (boolean)
+- `loadClones` (optional): Populate a separate `clones` field with the clone databases hosted on this server (boolean)
 
 **Example Usage:**
 ```
