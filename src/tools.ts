@@ -89,7 +89,7 @@ export const tools = [
     - Identify problematic databases (non-READY status)
     - Get overview of database infrastructure
 
-    **Hint:** For databases on specific clusters, use list_dbservers with loadDatabases=true instead.
+    **Scope vs list_dbservers(loadDatabases=true):** This tool has no cluster/dbserver filtering (only dbserverLogicalClusterId, which is a logical grouping, not the Nutanix cluster / nxClusterId). For databases scoped to a specific cluster or dbserver, use list_dbservers with loadDatabases=true instead — and do not also call this tool afterwards "to be safe": it cannot add cluster context, cannot filter by cluster, and would just return the same databases again without the scoping you already have. Only call both if you specifically need a field list_dbservers' nested database entries don't carry (databaseStatus, eraCreated, placeholder, or per-database properties via detailed=true) — in that case, filter this call down to the specific database IDs already found, rather than re-fetching everything. Use this tool directly (without going through list_dbservers) when the request has no cluster/server angle at all — a global, cross-environment view by engine, owner, name pattern, status, or version.
     `,
 inputSchema: {
       type: 'object',
@@ -460,6 +460,7 @@ inputSchema: {
     - Operators: !value (not), =value (exact match), >value/<value/>=value/<=value (comparison — works on numbers, dotted versions like 15.10, and dates YYYY-MM-DD), *value*/value*/*value (contains/starts with/ends with). Combine values with & (AND) and | (OR) inside a single value, e.g. value="UP|DOWN&!PROVISIONING".
     - Set loadDatabases and/or loadClones to false to avoid loading and returning the corresponding array in the result — the flag you don't set stays absent from the response entirely, it does not default to an empty array with a different meaning.
     - Use list_dbservers with loadDatabases (and/or loadClones) set to true if the request asks for databases or clones on a specific cluster. list_databases does not provide information about the dbserver, only the (original, non-clone) databases themselves — use list_clones for clones.
+    - Once you have databases scoped to a cluster/dbserver this way, do not also call list_databases for the same request "to be safe" — it has no cluster filtering and would just return a subset of the same databases without the scoping context you already have. The nested database entries here lack databaseStatus, eraCreated, placeholder and per-database detailed properties (engine version is already available at the dbserver level via properties.application_version, not per database) — only fall back to list_databases if the request specifically needs one of those missing fields, and then filter it down to the already-known database IDs rather than re-fetching everything.
     - For advanced filtering on nested entries, use valueType like "databases.status" or "clones.status" and the corresponding value.
     - ** Always use available filters ** to reduce the result set, as the NDB API can return a large number of databases, especially in large environments. This will help you find the specific database you are looking for quickly.
     - You can combine multiple filters in the same query to narrow down the results, such as filtering by type and status at the same time.
