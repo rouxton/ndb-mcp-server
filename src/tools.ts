@@ -1176,8 +1176,12 @@ inputSchema: {
         },
         limit: {
           type: 'integer',
-          description: 'Number of snapshots to return',
-          default: 100
+          description: 'Maximum number of results to return (applied after filtering). Omit to return all matching results.'
+        },
+        offset: {
+          type: 'integer',
+          description: 'Number of results to skip before applying limit (for paging through results). Ignored if limit is not set.',
+          default: 0
         }
       }
     }
@@ -1322,6 +1326,15 @@ inputSchema: {
         value: {
           type: 'string',
           description: 'Comma-separated list of values corresponding to valueType. Use operators: !value (not), >value/<value (comparison), *value* (contains).',
+        },
+        limit: {
+          type: 'integer',
+          description: 'Maximum number of results to return (applied after filtering). Omit to return all matching results.'
+        },
+        offset: {
+          type: 'integer',
+          description: 'Number of results to skip before applying limit (for paging through results). Ignored if limit is not set.',
+          default: 0
         }
       }
     }

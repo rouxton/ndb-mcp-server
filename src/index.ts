@@ -1249,9 +1249,10 @@ async function handleListSnapshots(args: any) {
   }
 
   // Prépare les paramètres API uniquement avec les filtres supportés
+  // Note: limit/offset are applied after local filtering (see paginate() below),
+  // not forwarded to the API, to stay consistent with the other list_* tools.
   const params: any = {
-    'database-ids': args.databaseIds,
-    limit: args.limit || 100
+    'database-ids': args.databaseIds
   };
   if (apiValueTypes.length > 0) {
     params['value-type'] = apiValueTypes.join(',');
@@ -1289,7 +1290,7 @@ async function handleListSnapshots(args: any) {
     localValueTypes.length > 0
       ? advancedFilter(mapped, localValueTypes.join(','), localValues.join(','))
       : mapped;
-  return filtered;
+  return paginate(filtered, args.limit, args.offset);
 }
 
 async function handleGetSnapshot(args: any) {
@@ -1358,7 +1359,7 @@ async function handleListClusters(args: any) {
       }))
     : [];
   let filtered = advancedFilter(mapped, args.valueType, args.value);
-  return filtered;
+  return paginate(filtered, args.limit, args.offset);
 }
 
 async function handleGetCluster(args: any) {
