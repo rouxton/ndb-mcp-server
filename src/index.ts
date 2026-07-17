@@ -1427,7 +1427,7 @@ async function handleListProfiles(args: any) {
       }))
     : [];
   let filtered = advancedFilter(mapped, args.valueType, args.value);
-  return filtered;
+  return paginate(filtered, args.limit, args.offset);
 }
 
 async function handleGetProfile(args: any) {
@@ -1533,7 +1533,7 @@ async function handleListAlerts(args: any) {
       }))
     : [];
   let filtered = advancedFilter(mapped, args.valueType, args.value);
-  return filtered;
+  return paginate(filtered, args.limit, args.offset);
 }
 
 // Get full details for a single alert by alertId
@@ -1557,7 +1557,7 @@ async function handleListUsers(args: any) {
     : [];
   // Filtrage avancé (supporte booléens, arrays, etc.)
   let filtered = advancedFilter(mapped, args.valueType, args.value);
-  return filtered;
+  return paginate(filtered, args.limit, args.offset);
 }
 
 // Get full details for a single user by userId

@@ -66,9 +66,12 @@ export const tools = [
       Properties are available only if detailed=true.
     
     **Advanced Filtering:**
-    - Operators: !value (not), >value/<value (comparison), *value* (contains)
+    - Operators: !value (not), =value (exact match), >value/<value/>=value/<=value (comparison — works on numbers, dotted versions like 15.10, and dates YYYY-MM-DD), *value*/value*/*value (contains/starts with/ends with, case-insensitive)
+    - Combine values with & (AND) and | (OR) inside a single value, e.g. value="postgres_database|oracle_database&!READY" = (postgres OR oracle) AND not READY
+    - Nested arrays: tags.<tagName> filters on a tag's value (e.g. valueType="tags.env", value="prod")
     - Multiple filters: combine with comma-separated valueType/value pairs
     - Example: Find PostgreSQL production databases: valueType="type,name", value="postgres_database,*prod*"
+    - **Unsure of an exact field/property name or its value format?** Call this tool once with limit=1 and a broad filter (e.g. type) to sample a real record before refining your filter, rather than guessing.
 
     **Common Use Cases with Examples:**
     - Find PostgreSQL 15.5+ for development: valueType="type,properties.version", value="postgres_database,>=15.5", detailed=true
@@ -433,7 +436,9 @@ inputSchema: {
     - **databaseType**: type of the database engine (postgres_database, oracle_database, etc.)
     - **dbserverClusterId**: ID of the logical cluster
     - **databases**: number of databases (use valueType = "databases" and value = ">0" for dbservers with at least one database)
-    - **databases.<property>**: filter on a property of at least one database (e.g. databases.status, etc.)
+    - **databases.<property>**: filter on a property of at least one database (e.g. databases.status, etc.). The nested database entries do NOT include their engine/software properties (no version here) — use properties.<name> below for the dbserver's own engine version.
+    - **properties.<name>**: filter on one of the dbserver's own name/value properties, e.g. properties.application_version for the database engine version (e.g. "15.6" for PostgreSQL), properties.os_version, properties.software_home. Unlike databases.status above, this is always populated regardless of loadDatabases/loadClones.
+    - **tags.<tagName>**: filter on the value of a tag assigned to the dbserver
 
     Examples:
     - To filter by dbserver engine type: valueType = "type", value = "postgres_database"
@@ -442,16 +447,18 @@ inputSchema: {
     - To get dbservers with at least one database: valueType = "databases", value = ">0"
     - To get dbservers with exactly one database: valueType = "databases", value = "=1"
     - To get dbservers with at least one database in status READY: valueType = "databases.status", value = "READY"
-    
+    - To find PostgreSQL dbservers running engine version 15 or higher: valueType = "databaseType,properties.application_version", value = "postgres_database,>=15"
+
     Hints:
     - You can combine any number of attributes in valueType and value to filter the results. Always try to use the most specific attributes first to reduce the result set.
-    - You can use operators in value for advanced filtering: !value for negation, >value or <value for comparisons, and *value* for partial (substring) search.
+    - Operators: !value (not), =value (exact match), >value/<value/>=value/<=value (comparison — works on numbers, dotted versions like 15.10, and dates YYYY-MM-DD), *value*/value*/*value (contains/starts with/ends with). Combine values with & (AND) and | (OR) inside a single value, e.g. value="UP|DOWN&!PROVISIONING".
     - Set loadDatabases or loadClones to false to avoid loading and returning the associated databases or clones arrays in the result.
     - Use list_dbservers with loadDatabases set to true if the request asks for databases on a specific cluster. list_databases does not provide information about the dbserver, only the databases themselves.
     - For advanced filtering on nested databases, use valueType like "databases.status" and the corresponding value.
     - ** Always use available filters ** to reduce the result set, as the NDB API can return a large number of databases, especially in large environments. This will help you find the specific database you are looking for quickly.
     - You can combine multiple filters in the same query to narrow down the results, such as filtering by type and status at the same time.
-        
+    - **Unsure of an exact property name or its value format (e.g. which engine version string to expect)?** Call this tool once with limit=1 and a filter like databaseType to sample a real dbserver's properties array before refining your filter, rather than guessing a field name.
+
 
     `,
     inputSchema: {
@@ -656,17 +663,20 @@ inputSchema: {
     - timeMachineId: ID of the time machine associated with the clone
     - parentTimeMachineId: ID of the parent time machine (the time machine the clone was created from)
     - timeZone: time zone of the clone
+    - tags.<tagName>: filter on the value of a tag assigned to the clone
+
+    Note: engine/software version is not included in the clone object; use get_clone with detailed=true, or list_dbservers with properties.application_version, to check the version of the hosting dbserver.
 
     Examples:
     - To filter by clone type: valueType = "type", value = "postgres_database"
     - To filter by type and owner: valueType = "type,ownerId", value = "postgres_database,12345"
     - To filter by status not READY: valueType = "status", value = "!READY"
     - To filter by creation date after June 1st, 2025: valueType = "dateCreated", value = ">2025-06-01"
-    
+
     Hints:
     - You can combine any number of attributes in valueType and value to filter the results. Always try to use the most specific attributes first to reduce the result set.
-    - You can use operators in value for advanced filtering: !value for negation, >value or <value for comparisons, and *value* for partial (substring) search.
-    
+    - Operators: !value (not), =value (exact match), >value/<value/>=value/<=value (comparison — works on numbers, dotted versions, and dates YYYY-MM-DD), *value*/value*/*value (contains/starts with/ends with). Combine values with & (AND) and | (OR) inside a single value.
+    - **Unsure of an exact field name or its value format?** Call this tool once with limit=1 and a broad filter (e.g. type) to sample a real record before refining your filter.
 
     `,
     inputSchema: {
@@ -831,16 +841,18 @@ inputSchema: {
 - id, name, description, databaseId, logDriveId, type, status, slaId, scheduleId, ownerId, dateCreated, dateModified, properties (array of {ref_id, name, value, secure, description}), zeroSla, slaSet, continuousRecoveryEnabled, snapshotableState
 
 **Advanced Filtering:**
-- You can use operators in value for advanced filtering: !value for negation, >value/<value for comparisons, and *value* for partial (substring) search.
+- Operators: !value (not), =value (exact match), >value/<value/>=value/<=value (comparison — works on numbers, dotted versions, and dates YYYY-MM-DD), *value*/value*/*value (contains/starts with/ends with). Combine values with & (AND) and | (OR) inside a single value.
 - Multiple filters: combine with comma-separated valueType/value pairs (e.g. valueType="status,type", value="READY,CONTINUOUS")
 - You can filter on the number of elements in an array property by using the property name (e.g. valueType="properties", value=">1" for time machines with more than one property)
-- You can filter on a property of a nested array by using dot notation (e.g. valueType="properties.name", value="*retention*")
+- properties.<name> looks up a property by its exact name (case-insensitive) and filters on its value — it is not a wildcard search over property names. Common property name in this environment: CLONE_COUNT. If unsure which property names exist, sample first (see below).
+- tags.<tagName>: filter on the value of a tag assigned to the time machine
 - Examples:
   - Find all time machines in READY status: valueType="status", value="READY"
   - Find time machines with more than one property: valueType="properties", value=">1"
-  - Find time machines with a property whose name contains 'retention': valueType="properties.name", value="*retention*"
+  - Find time machines with more than one clone: valueType="properties.CLONE_COUNT", value=">1"
   - Find time machines not in CONTINUOUS type: valueType="type", value="!CONTINUOUS"
   - Find time machines created after 2024-01-01: valueType="dateCreated", value=">2024-01-01"
+- **Unsure of an exact property name or its value format?** Call this tool once with limit=1 to sample a real record's properties array before refining your filter.
 
 **Performance Note:** Always use specific filters to reduce result set size in large environments.
 `,
@@ -1157,18 +1169,25 @@ inputSchema: {
   {
     name: 'list_snapshots',
     annotations: { readOnlyHint: true, openWorldHint: true },
-    description: 'Get a list of snapshots, optionally filtered by database, time machine, type, or status. Use get_snapshot for full details on a single snapshot.',
+    description: `Get a list of snapshots, optionally filtered by database, time machine, type, or status. Use get_snapshot for full details on a single snapshot.
+
+    **Filtering:** valueType/value accepts a comma-separated list of fields, mixing two kinds of filters transparently — you don't need to pick one:
+    - **Native API filters** (sent to NDB directly, kebab-case): type, status, protection-domain-id, database-node, snapshot-id, time-machine, latest
+    - **Local filters** (applied after fetching, camelCase, support the full operator set): id, name, description, ownerId, dateCreated, dateModified, queryCount, snapshotId, snapshotUuid, protectionDomainId, timeMachineId, databaseNodeId, appInfoVersion, snapshotTimeStamp, snapshotSize, fromTimeStamp, toTimeStamp, tags.<tagName>
+    - Operators (local filters only): !value (not), =value (exact match), >value/<value/>=value/<=value (comparison — works on numbers and dates YYYY-MM-DD), *value*/value*/*value (contains/starts with/ends with). Combine values with & (AND) and | (OR) inside a single value.
+    - Example: snapshots created after a date, in a given time machine: valueType="time-machine,dateCreated", value="<timeMachineId>,>2025-06-01"
+    - **Unsure of an exact field name or its value format?** Call this tool once with limit=1 to sample a real record before refining your filter.
+    `,
     inputSchema: {
       type: 'object',
       properties: {
         valueType: {
           type: 'string',
-          description: 'Filter type',
-          enum: ['type', 'status', 'protection-domain-id', 'database-node', 'snapshot-id', 'time-machine', 'latest']
+          description: 'Comma-separated list of attribute names to filter on. See tool description for the full list of native and local filter keys (e.g. "status", "time-machine,dateCreated").'
         },
         value: {
           type: 'string',
-          description: 'Filter value'
+          description: 'Comma-separated list of values corresponding to valueType. Local filters support operators: !value, =value, >value/<value/>=value/<=value, *value*.'
         },
         databaseIds: {
           type: 'string',
@@ -1306,13 +1325,15 @@ inputSchema: {
 
 **Advanced Filtering:**
 - Use valueType/value to filter the result set after mapping. Supports all returned fields, including array length (e.g. ipAddresses, fqdns).
-- Operators: !value (not), >value/<value (comparison), *value* (contains)
+- Operators: !value (not), =value (exact match), >value/<value/>=value/<=value (comparison — works on numbers, dotted versions, and dates YYYY-MM-DD), *value*/value*/*value (contains/starts with/ends with). Combine values with & (AND) and | (OR) inside a single value.
 - Multiple filters: combine with comma-separated valueType/value pairs
 - Examples:
   - Find clusters with name containing 'prod': valueType="name", value="*prod*"
   - Find clusters with more than one IP: valueType="ipAddresses", value=">1"
   - Find clusters not in READY status: valueType="status", value="!READY"
   - Find clusters created after 2024-01-01: valueType="dateCreated", value=">2024-01-01"
+  - Find clusters running AOS 6.5 or higher: valueType="version", value=">=6.5"
+- **Unsure of an exact field name or its value format?** Call this tool once with limit=1 to sample a real record before refining your filter.
 
 **Performance Note:** Always use specific filters to reduce result set size in large environments.
 `,
@@ -1389,14 +1410,16 @@ These parameters are sent directly to the NDB API to reduce the result set befor
 **Advanced Filtering (MCP server-side):**
 - Use valueType/value to filter the result set returned by the API before sending to the LLM.
 - Supports filtering on top-level profile fields and nested properties of versions (e.g. versions.name, versions.published, versions.length).
-- Operators: !value (not), >value/<value (comparison), *value* (contains)
+- Operators: !value (not), =value (exact match), >value/<value/>=value/<=value (comparison — works on numbers, dotted versions, and dates YYYY-MM-DD), *value*/value*/*value (contains/starts with/ends with). Combine values with & (AND) and | (OR) inside a single value.
 - Multiple filters: combine with comma-separated valueType/value pairs
 - Example: Find all user-defined PostgreSQL software profiles with at least 2 published versions: valueType="engineType,type,systemProfile,versions.length,versions.published", value="postgres_database,Software,false,>=2,true"
+- **Unsure of an exact field name or its value format?** Call this tool once with limit=1 and engine/type filters to sample a real profile before refining your filter.
 
 **Available valueType fields:**
 - **id, name, description, owner, engineType, type, nxClusterId, dbVersion, systemProfile, dateCreated, dateModified** (top-level)
 - **versions.length**: Number of versions
-- **versions.<property>**: Any property of a version (e.g. versions.name, versions.published)
+- **versions.<property>**: Any property of a version (e.g. versions.name, versions.published, versions.version)
+- **versions.properties.<name>**: A named engine-specific property of a version's own properties array (name/value pairs, e.g. version-specific settings) — sample first (limit=1) if the exact name is unknown
 
 **Returned fields:**
 - Only the following fields are included: id, name, description, dateCreated, dateModified, owner, engineType, type, nxClusterId, topology, dbVersion, systemProfile, assocDbServers, assocDatabases, latestVersion, latestVersionId, versions (with the same fields for each version).
@@ -1428,6 +1451,15 @@ These parameters are sent directly to the NDB API to reduce the result set befor
         value: {
           type: 'string',
           description: 'Comma-separated list of values to filter by (e.g. "*prod*,Software,false")'
+        },
+        limit: {
+          type: 'integer',
+          description: 'Maximum number of results to return (applied after filtering). Omit to return all matching results.'
+        },
+        offset: {
+          type: 'integer',
+          description: 'Number of results to skip before applying limit (for paging through results). Ignored if limit is not set.',
+          default: 0
         }
       }
     }
@@ -1553,7 +1585,7 @@ These parameters are sent directly to the NDB API to reduce the result set befor
         descending: { type: 'boolean', description: 'Sort descending' },
         operationId: { type: 'string', description: 'Filter by operation ID' },
         timestamp: { type: 'string', description: 'Filter by timestamp' },
-        limit: { type: 'string', description: 'Limit number of results' }
+        limit: { type: 'integer', description: 'Maximum number of results to return. Sent directly to the NDB API (native filter, not applied after fetching like on other list_* tools).' }
       }
     }
   },
@@ -1590,12 +1622,13 @@ These parameters are sent directly to the NDB API to reduce the result set befor
 
 **Advanced Filtering (MCP server-side):**
 - Use valueType/value to filter the result set after mapping. Supports all returned fields, including status, severity, type, entityType, entityId, entityName, dateCreated, resolved, acknowledged, etc.
-- Operators: !value (not), >value/<value (comparison), *value* (contains)
+- Operators: !value (not), =value (exact match), >value/<value/>=value/<=value (comparison — works on numbers and dates YYYY-MM-DD), *value*/value*/*value (contains/starts with/ends with). Combine values with & (AND) and | (OR) inside a single value.
 - Multiple filters: combine with comma-separated valueType/value pairs
 - Examples:
   - Find unresolved critical alerts: valueType="status,severity,resolved", value="OPEN,CRITICAL,false"
   - Find alerts for a specific entity: valueType="entityId", value="<id>"
   - Find alerts acknowledged by a user: valueType="acknowledgedBy", value="*admin*"
+- **Unsure of an exact field name or its value format?** Call this tool once with limit=1 to sample a real record before refining your filter.
 `,
     inputSchema: {
       type: 'object',
@@ -1603,7 +1636,16 @@ These parameters are sent directly to the NDB API to reduce the result set befor
         resolved: { type: 'string', description: 'Filter by resolution status' },
         timeInterval: { type: 'string', description: 'Time interval filter' },
         valueType: { type: 'string', description: 'Comma-separated list of attribute names to filter on (e.g. "status,severity")' },
-        value: { type: 'string', description: 'Comma-separated list of values corresponding to valueType' }
+        value: { type: 'string', description: 'Comma-separated list of values corresponding to valueType' },
+        limit: {
+          type: 'integer',
+          description: 'Maximum number of results to return (applied after filtering). Omit to return all matching results.'
+        },
+        offset: {
+          type: 'integer',
+          description: 'Number of results to skip before applying limit (for paging through results). Ignored if limit is not set.',
+          default: 0
+        }
       }
     }
   },
@@ -1635,6 +1677,8 @@ These parameters are sent directly to the NDB API to reduce the result set befor
     - isExternalAuth: true if user is authenticated on an external directory (Active Directory), boolean
     - passwordExpired: true if password is expired, boolean
     
+    Operators: !value (not), =value (exact match), *value*/value*/*value (contains/starts with/ends with). Combine values with & (AND) and | (OR) inside a single value.
+
     Examples:
     - To filter by username: valueType = "username", value = "admin"
     - To filter by isExternalAuth: valueType = "isExternalAuth", value = "true"
@@ -1650,6 +1694,15 @@ These parameters are sent directly to the NDB API to reduce the result set befor
         value: {
           type: 'string',
           description: 'Comma-separated list of values corresponding to valueType (e.g. "admin", "admin,true")',
+        },
+        limit: {
+          type: 'integer',
+          description: 'Maximum number of results to return (applied after filtering). Omit to return all matching results.'
+        },
+        offset: {
+          type: 'integer',
+          description: 'Number of results to skip before applying limit (for paging through results). Ignored if limit is not set.',
+          default: 0
         }
       },
       required: []

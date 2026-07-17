@@ -68,21 +68,68 @@ function parseValue(value: string): string[][] {
   return value.split('&').map(g => g.trim().split('|').map(v => v.trim()));
 }
 
+// Matches YYYY-MM-DD, optionally followed by a time component (space or T separator).
+const DATE_PATTERN = /^\d{4}-\d{2}-\d{2}([ T]\d{2}:\d{2}(:\d{2})?)?$/;
+// Matches dotted numeric versions with an optional trailing non-numeric suffix, e.g. "15.6", "12c", "2019".
+const VERSION_PATTERN = /^\d+(\.\d+)*[a-zA-Z]*$/;
+
+/**
+ * Resolve two raw values (item value and filter operand) to a comparable pair for
+ * ordering operators (>, <, >=, <=). Tries, in order: date, dotted version, plain
+ * number, then falls back to string comparison. Both sides must resolve to the same
+ * kind for that kind to be used, otherwise falls back to string comparison.
+ */
+function compareOrdinal(itemVal: any, operand: string): number {
+  const itemStr = String(itemVal);
+
+  if (DATE_PATTERN.test(itemStr) && DATE_PATTERN.test(operand)) {
+    const a = Date.parse(itemStr.replace(' ', 'T'));
+    const b = Date.parse(operand.replace(' ', 'T'));
+    if (!isNaN(a) && !isNaN(b)) return a - b;
+  }
+
+  if (VERSION_PATTERN.test(itemStr) && VERSION_PATTERN.test(operand)) {
+    const aParts = itemStr.match(/^\d+(\.\d+)*/)![0].split('.').map(Number);
+    const bParts = operand.match(/^\d+(\.\d+)*/)![0].split('.').map(Number);
+    const len = Math.max(aParts.length, bParts.length);
+    for (let i = 0; i < len; i++) {
+      const diff = (aParts[i] ?? 0) - (bParts[i] ?? 0);
+      if (diff !== 0) return diff;
+    }
+    // Numeric parts are equal: break the tie on any trailing suffix (e.g. "12c" vs "12d").
+    const aSuffix = itemStr.replace(/^[\d.]+/, '');
+    const bSuffix = operand.replace(/^[\d.]+/, '');
+    if (aSuffix !== bSuffix) return aSuffix < bSuffix ? -1 : 1;
+    return 0;
+  }
+
+  const aNum = Number(itemStr);
+  const bNum = Number(operand);
+  if (itemStr !== '' && operand !== '' && !isNaN(aNum) && !isNaN(bNum)) {
+    return aNum - bNum;
+  }
+
+  return itemStr < operand ? -1 : itemStr > operand ? 1 : 0;
+}
+
 function compareValue(itemVal: any, orVal: string): boolean {
   if (orVal.startsWith('!')) {
     return String(itemVal) !== orVal.substring(1);
   }
+  if (orVal.startsWith('=')) {
+    return String(itemVal) === orVal.substring(1);
+  }
   if (orVal.startsWith('>=')) {
-    return itemVal >= Number(orVal.substring(2));
+    return compareOrdinal(itemVal, orVal.substring(2)) >= 0;
   }
   if (orVal.startsWith('<=')) {
-    return itemVal <= Number(orVal.substring(2));
+    return compareOrdinal(itemVal, orVal.substring(2)) <= 0;
   }
   if (orVal.startsWith('>')) {
-    return itemVal > Number(orVal.substring(1));
+    return compareOrdinal(itemVal, orVal.substring(1)) > 0;
   }
   if (orVal.startsWith('<')) {
-    return itemVal < Number(orVal.substring(1));
+    return compareOrdinal(itemVal, orVal.substring(1)) < 0;
   }
   // Handle wildcard patterns: *value (ends with), value* (starts with), *value* (contains)
   if (orVal.includes('*')) {
