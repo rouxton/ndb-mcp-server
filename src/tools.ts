@@ -36,6 +36,7 @@ export const tools = [
  
   {
     name: 'list_databases',
+    annotations: { readOnlyHint: true, openWorldHint: true },
     description: `Get all registered and provisioned database instances with comprehensive filtering options. Returns a list of database objects with summarized information including status, type, ownership, etc. 
     The detailed information about each database instance (properties) is not included by default to optimize performance, but can be included by setting the detailed parameter to true.
     The detailed information can be useful in some cases, for instance if you want to get the database version, the VM ip address, listener port, etc.
@@ -119,6 +120,7 @@ inputSchema: {
   },
   {
     name: 'get_database',
+    annotations: { readOnlyHint: true, openWorldHint: true },
     description: `Get detailed (not filtered) information for a specific database. Returns comprehensive database details including configuration, status, cluster information, and associated resources.
 
     **When to Use:**
@@ -197,6 +199,8 @@ inputSchema: {
   },
   {
     name: 'provision_database',
+    // readOnlyHint reflects the worst case: until requiresUserValidation is set to false, this tool only performs GET reads and returns suggestions.
+    annotations: { readOnlyHint: false, destructiveHint: false, idempotentHint: false, openWorldHint: true },
     description: `🚨 **START HERE FOR ALL DATABASE PROVISIONING** 🚨
 Provision a new database instance using NDB with intelligent parameter validation and guided configuration. Creates a database with associated time machine for backups and recovery, and optionally the underlying db server or db cluster.
 
@@ -305,6 +309,7 @@ Provision a new database instance using NDB with intelligent parameter validatio
   },
   {
     name: 'register_database',
+    annotations: { readOnlyHint: false, destructiveHint: false, idempotentHint: false, openWorldHint: true },
     description: 'Register an existing database with NDB',
     inputSchema: {
       type: 'object',
@@ -342,6 +347,7 @@ Provision a new database instance using NDB with intelligent parameter validatio
   },
   {
     name: 'update_database',
+    annotations: { readOnlyHint: false, destructiveHint: true, idempotentHint: true, openWorldHint: true },
     description: `Update database name, description, or tags with precise control over which fields are updated.
     
     **Key Features:**
@@ -427,6 +433,7 @@ Provision a new database instance using NDB with intelligent parameter validatio
   },
   {
     name: 'remove_database',
+    annotations: { readOnlyHint: false, destructiveHint: true, idempotentHint: true, openWorldHint: true },
     description: 'Remove a database from NDB management. Note: delete and remove are mutually exclusive parameters. Use delete=true to remove the database from NDB AND physically delete it from the dbserver. Use remove=true to remove the database from NDB management only (database remains on the dbserver but is no longer managed by NDB).',
     inputSchema: {
       type: 'object',
@@ -456,6 +463,8 @@ Provision a new database instance using NDB with intelligent parameter validatio
   },
   {
     name: 'restore_database',
+    // idempotentHint set to false out of caution: re-running restores the same PITR state but re-triggers a service-interrupting operation each time.
+    annotations: { readOnlyHint: false, destructiveHint: true, idempotentHint: false, openWorldHint: true },
     description: `Restore a database to a specific point in time or from a snapshot. This operation allows you to recover a database to a previous state.
 
     **Key Features:**
@@ -477,6 +486,7 @@ Provision a new database instance using NDB with intelligent parameter validatio
   // Database Server Management
   {
     name: 'list_dbservers',
+    annotations: { readOnlyHint: true, openWorldHint: true },
     description: `Get all database servers. You can include information about databases and/or clones hosted on the db server by using the loadDatabases or loadClones parameters.
     Filtering is done using valueType and value fields, which are used to filter the response sent by the NDB API, for flexible filtering.
     
@@ -547,6 +557,7 @@ Provision a new database instance using NDB with intelligent parameter validatio
   },
   {
     name: 'get_dbserver',
+    annotations: { readOnlyHint: true, openWorldHint: true },
     description: 'Get database server details',
     inputSchema: {
       type: 'object',
@@ -577,6 +588,8 @@ Provision a new database instance using NDB with intelligent parameter validatio
   },
   {
     name: 'create_dbserver',
+    // readOnlyHint reflects the worst case: until requiresUserValidation is set to false, this tool only performs GET reads and returns suggestions.
+    annotations: { readOnlyHint: false, destructiveHint: false, idempotentHint: false, openWorldHint: true },
     description: `Create a new database server VM on a Nutanix cluster, without the database with intelligent parameter validation and guided configuration. 
     This tool provisions a VM with the specified configurations, including compute, network, and software profiles.
     It can then be used to host one or more databases, as a provisioning or clone target
@@ -605,6 +618,7 @@ Provision a new database instance using NDB with intelligent parameter validatio
   },
   {
     name: 'register_dbserver',
+    annotations: { readOnlyHint: false, destructiveHint: false, idempotentHint: false, openWorldHint: true },
     description: 'Register an existing database server with NDB',
     inputSchema: {
       type: 'object',
@@ -646,6 +660,7 @@ Provision a new database instance using NDB with intelligent parameter validatio
   },
   {
     name: 'delete_dbserver',
+    annotations: { readOnlyHint: false, destructiveHint: true, idempotentHint: true, openWorldHint: true },
     description: `Deregister (delete) a database server from NDB. This operation removes the dbserver and optionally its associated VM on the infrastructure. If the request does not specifically ask for the dbserver VM to be deleted, it will only remove the dbserver from NDB management.
     
     **Parameters:**
@@ -680,6 +695,7 @@ Provision a new database instance using NDB with intelligent parameter validatio
   // Clone Management
   {
     name: 'list_clones',
+    annotations: { readOnlyHint: true, openWorldHint: true },
     description: `Get all database clones. Filtering is done using valueType and value fields, which are used to filter the response sent by the NDB API, for flexible filtering.
     You can filter by any of the following attribute names available in the clone object:
     - id: clone id, string
@@ -734,6 +750,7 @@ Provision a new database instance using NDB with intelligent parameter validatio
   },
   {
     name: 'get_clone',
+    annotations: { readOnlyHint: true, openWorldHint: true },
     description: 'Get clone details by ID, name, or database name',
     inputSchema: {
       type: 'object',
@@ -759,6 +776,8 @@ Provision a new database instance using NDB with intelligent parameter validatio
   },
   {
     name: 'create_clone',
+    // readOnlyHint reflects the worst case: until requiresUserValidation is set to false, this tool only performs GET reads and returns suggestions.
+    annotations: { readOnlyHint: false, destructiveHint: false, idempotentHint: false, openWorldHint: true },
     description: `🚨 **START HERE FOR ALL DATABASE CLONING** 🚨
 Create a clone from a time machine using NDB with intelligent parameter validation and guided configuration. Creates a database clone with options to create a new database server or use an existing one.
 
@@ -834,6 +853,7 @@ Create a clone from a time machine using NDB with intelligent parameter validati
   },
   {
     name: 'refresh_clone',
+    annotations: { readOnlyHint: false, destructiveHint: true, idempotentHint: false, openWorldHint: true },
     description: `Refresh a clone with latest data.
     **Key Features:**
     - Supports refreshing from a specific snapshot or the latest available snapshot (in that case, no needs to specify snapshotId)
@@ -861,6 +881,7 @@ Create a clone from a time machine using NDB with intelligent parameter validati
   },
   {
     name: 'delete_clone',
+    annotations: { readOnlyHint: false, destructiveHint: true, idempotentHint: true, openWorldHint: true },
     description: `Delete a clone
 
     **Key Features:**
@@ -895,6 +916,7 @@ Create a clone from a time machine using NDB with intelligent parameter validati
   // Time Machine Management
   {
     name: 'list_time_machines',
+    annotations: { readOnlyHint: true, openWorldHint: true },
     description: `Get list of all time machines. Returns a summarized list of time machines with key fields only.
 
 **Returned fields:**
@@ -939,6 +961,7 @@ Create a clone from a time machine using NDB with intelligent parameter validati
   },
   {
     name: 'get_time_machine',
+    annotations: { readOnlyHint: true, openWorldHint: true },
     description: 'Get time machine details',
     inputSchema: {
       type: 'object',
@@ -964,6 +987,7 @@ Create a clone from a time machine using NDB with intelligent parameter validati
   },
   {
     name: 'get_time_machine_capability',
+    annotations: { readOnlyHint: true, openWorldHint: true },
     description: 'Get recovery capability of a time machine',
     inputSchema: {
       type: 'object',
@@ -988,6 +1012,7 @@ Create a clone from a time machine using NDB with intelligent parameter validati
   },
   {
     name: 'pause_time_machine',
+    annotations: { readOnlyHint: false, destructiveHint: false, idempotentHint: true, openWorldHint: true },
     description: 'Pause a time machine. When paused, no new snapshots nor log catchup will be taken until it is resumed.',
     inputSchema: {
       type: 'object',
@@ -1011,6 +1036,7 @@ Create a clone from a time machine using NDB with intelligent parameter validati
   },
   {
     name: 'resume_time_machine',
+    annotations: { readOnlyHint: false, destructiveHint: false, idempotentHint: true, openWorldHint: true },
     description: 'Resume a paused time machine. When resumed, snapshots and log catchup will continue as per the defined schedule and SLA.',
     inputSchema: {
       type: 'object',
@@ -1030,6 +1056,7 @@ Create a clone from a time machine using NDB with intelligent parameter validati
   },
   {
     name: 'update_time_machine',
+    annotations: { readOnlyHint: false, destructiveHint: true, idempotentHint: true, openWorldHint: true },
     description: `Update a Time Machine's name, description, SLA, schedule, or tags. Supports resetting specific fields to their default values.
     
     **Instructions**
@@ -1044,6 +1071,8 @@ Create a clone from a time machine using NDB with intelligent parameter validati
   },
   {
     name: 'add_authorized_server',
+    // idempotentHint unconfirmed: behavior of a second call with the same dbserverIds was not verified against a live NDB instance.
+    annotations: { readOnlyHint: false, destructiveHint: false, idempotentHint: true, openWorldHint: true },
     description: `Add authorized database servers to a Time Machine. This allows the servers to be used for hosting clones created by the Time Machine.
 
     **Requirements:**
@@ -1083,6 +1112,7 @@ Create a clone from a time machine using NDB with intelligent parameter validati
   },
   {
     name: 'get_authorized_server',
+    annotations: { readOnlyHint: true, openWorldHint: true },
     description: `Retrieve a list of all database servers currently authorized for a given Time Machine. These servers can be used to host clones created by the Time Machine.
 
     **Parameters:**
@@ -1113,6 +1143,7 @@ Create a clone from a time machine using NDB with intelligent parameter validati
   },
   {
     name: 'get_time_machine_access',
+    annotations: { readOnlyHint: true, openWorldHint: true },
     description: 'List all Nutanix clusters that have access to a specific Time Machine, alongside their SLA policies.',
     inputSchema: {
       type: 'object',
@@ -1127,6 +1158,8 @@ Create a clone from a time machine using NDB with intelligent parameter validati
   },
   {
     name: 'grant_time_machine_access',
+    // idempotentHint unconfirmed: behavior of a second call granting the same cluster access was not verified against a live NDB instance.
+    annotations: { readOnlyHint: false, destructiveHint: false, idempotentHint: true, openWorldHint: true },
     description: `
     Grant access to a time machine to another Nutanix cluster, using a specified SLA policy for that cluster. That SLA can't be higher than the SLA of the source time machine.
     For instance, if the source time machine has a Bronze SLA, you can't use Silver or Gold for the target cluster.
@@ -1152,6 +1185,7 @@ Create a clone from a time machine using NDB with intelligent parameter validati
     }},
   {
     name: 'get_tms_health_summary',
+    annotations: { readOnlyHint: true, openWorldHint: true },
     description: `Get an overview of the Data Protection status across all Time Machines.
     
     Retrieves a summary of protected and unprotected databases managed by NDB. This includes details on how many protected databases are in a critical state due to failed scheduled backups.
@@ -1177,6 +1211,7 @@ Create a clone from a time machine using NDB with intelligent parameter validati
   },
   {
     name: 'get_backup_health',
+    annotations: { readOnlyHint: true, openWorldHint: true },
     description: `Get synthetic backup health information for a specific Time Machine across all clusters.
     
     Provides a comprehensive view of the backup health status for a Time Machine, including health metrics for each cluster where the Time Machine is available.
@@ -1213,6 +1248,7 @@ Create a clone from a time machine using NDB with intelligent parameter validati
   // Snapshot Management
   {
     name: 'list_snapshots',
+    annotations: { readOnlyHint: true, openWorldHint: true },
     description: 'Get list of all snapshots',
     inputSchema: {
       type: 'object',
@@ -1240,6 +1276,7 @@ Create a clone from a time machine using NDB with intelligent parameter validati
   },
   {
     name: 'get_snapshot',
+    annotations: { readOnlyHint: true, openWorldHint: true },
     description: 'Get snapshot details by ID',
     inputSchema: {
       type: 'object',
@@ -1259,6 +1296,7 @@ Create a clone from a time machine using NDB with intelligent parameter validati
   },
   {
     name: 'take_snapshot',
+    annotations: { readOnlyHint: false, destructiveHint: false, idempotentHint: false, openWorldHint: true },
     description: 'Take a snapshot of a time machine',
     inputSchema: {
       type: 'object',
@@ -1281,6 +1319,7 @@ Create a clone from a time machine using NDB with intelligent parameter validati
   },
   {
     name: 'delete_snapshot',
+    annotations: { readOnlyHint: false, destructiveHint: true, idempotentHint: true, openWorldHint: true },
     description: 'Delete a snapshot',
     inputSchema: {
       type: 'object',
@@ -1295,6 +1334,8 @@ Create a clone from a time machine using NDB with intelligent parameter validati
   },
   {
     name: 'replicate_snapshot',
+    // idempotentHint unconfirmed: behavior of a second call replicating the same snapshot was not verified against a live NDB instance.
+    annotations: { readOnlyHint: false, destructiveHint: false, idempotentHint: false, openWorldHint: true },
     description: 'Replicate a snapshot to one or more Nutanix clusters for distributed data protection and disaster recovery',
     inputSchema: {
       type: 'object',
@@ -1322,6 +1363,7 @@ Create a clone from a time machine using NDB with intelligent parameter validati
   // Cluster Management
   {
     name: 'list_clusters',
+    annotations: { readOnlyHint: true, openWorldHint: true },
     description: `Get list of all Nutanix clusters with advanced filtering and reduced schema mapping. Returns only the most relevant fields for each cluster.
 
 **Returned fields:**
@@ -1368,6 +1410,7 @@ Create a clone from a time machine using NDB with intelligent parameter validati
   },
   {
     name: 'get_cluster',
+    annotations: { readOnlyHint: true, openWorldHint: true },
     description: 'Get cluster details by ID',
     inputSchema: {
       type: 'object',
@@ -1382,6 +1425,7 @@ Create a clone from a time machine using NDB with intelligent parameter validati
   },
   {
     name: 'get_cluster_by_name',
+    annotations: { readOnlyHint: true, openWorldHint: true },
     description: 'Get cluster details by name',
     inputSchema: {
       type: 'object',
@@ -1395,6 +1439,7 @@ Create a clone from a time machine using NDB with intelligent parameter validati
   // Profile Management
   {
     name: 'list_profiles',
+    annotations: { readOnlyHint: true, openWorldHint: true },
     description: `Get a list of all profiles with advanced filtering options.
 
 **Profile types:**
@@ -1458,6 +1503,7 @@ These parameters are sent directly to the NDB API to reduce the result set befor
   },
   {
     name: 'get_profile',
+    annotations: { readOnlyHint: true, openWorldHint: true },
     description: 'Get profile details by ID or name',
     inputSchema: {
       type: 'object',
@@ -1489,6 +1535,7 @@ These parameters are sent directly to the NDB API to reduce the result set befor
   // SLA Management
   {
     name: 'list_slas',
+    annotations: { readOnlyHint: true, openWorldHint: true },
     description: 'Get list of all SLAs',
     inputSchema: {
       type: 'object',
@@ -1497,6 +1544,7 @@ These parameters are sent directly to the NDB API to reduce the result set befor
   },
   {
     name: 'get_sla',
+    annotations: { readOnlyHint: true, openWorldHint: true },
     description: 'Get SLA details by ID or name',
     inputSchema: {
       type: 'object',
@@ -1518,6 +1566,7 @@ These parameters are sent directly to the NDB API to reduce the result set befor
   // Operations and Monitoring
   {
     name: 'list_operations',
+    annotations: { readOnlyHint: true, openWorldHint: true },
     description: `Get list of operations (short info) with all supported filters from the NDB API.
 
 **Available parameters:**
@@ -1579,6 +1628,7 @@ These parameters are sent directly to the NDB API to reduce the result set befor
   },
   {
     name: 'get_operation',
+    annotations: { readOnlyHint: true, openWorldHint: true },
     description: 'Get operation details by ID',
     inputSchema: {
       type: 'object',
@@ -1600,6 +1650,7 @@ These parameters are sent directly to the NDB API to reduce the result set befor
   // Alerts
   {
     name: 'list_alerts',
+    annotations: { readOnlyHint: true, openWorldHint: true },
     description: `Get list of all alerts with advanced filtering options. Returns a reduced set of fields for each alert.
 
 **API-side filters:**
@@ -1627,6 +1678,7 @@ These parameters are sent directly to the NDB API to reduce the result set befor
   },
   {
     name: 'get_alert',
+    annotations: { readOnlyHint: true, openWorldHint: true },
     description: 'Get alert details by ID',
     inputSchema: {
       type: 'object',
@@ -1643,6 +1695,7 @@ These parameters are sent directly to the NDB API to reduce the result set befor
   // User Management
   {
     name: 'list_users',
+    annotations: { readOnlyHint: true, openWorldHint: true },
     description: `Get all NDB users. Filtering is done using valueType and value fields, which are used to filter the response sent by the NDB API, for flexible filtering.
     
     You can filter by any of the following attribute names available in the user object:
@@ -1673,6 +1726,7 @@ These parameters are sent directly to the NDB API to reduce the result set befor
   },
   {
     name: 'get_user',
+    annotations: { readOnlyHint: true, openWorldHint: true },
     description: 'Get user details by user ID',
     inputSchema: {
       type: 'object',
@@ -1687,6 +1741,7 @@ These parameters are sent directly to the NDB API to reduce the result set befor
   },
   {
     name: 'list_roles',
+    annotations: { readOnlyHint: true, openWorldHint: true },
     description: `List roles tool: calls /roles endpoint and returns an array of role objects.
 
     **Returned Information:**
@@ -1710,6 +1765,7 @@ These parameters are sent directly to the NDB API to reduce the result set befor
   },
   {
     name: 'get_current_user',
+    annotations: { readOnlyHint: true, openWorldHint: true },
     description: `Get the current authenticated NDB user. Returns user details for the account associated with the current authentication context (API token or username/password).
     
     **Returned fields:**
@@ -1735,6 +1791,7 @@ These parameters are sent directly to the NDB API to reduce the result set befor
   // Tag Management
   {
     name: 'list_tags',
+    annotations: { readOnlyHint: true, openWorldHint: true },
     description: `Get all tags. Tags can be filtered by entity type, ID, and name.
     
     **Available Filters:**
@@ -1784,6 +1841,7 @@ These parameters are sent directly to the NDB API to reduce the result set befor
   },
   {
     name: 'create_tag',
+    annotations: { readOnlyHint: false, destructiveHint: false, idempotentHint: false, openWorldHint: true },
     description: `Create a new tag in NDB.
     
     **Key Features:**
@@ -1839,6 +1897,7 @@ These parameters are sent directly to the NDB API to reduce the result set befor
   },
   {
     name: 'update_tag',
+    annotations: { readOnlyHint: false, destructiveHint: true, idempotentHint: true, openWorldHint: true },
     description: `Update an existing tag in NDB.
     
     **Key Features:**
@@ -1897,6 +1956,7 @@ These parameters are sent directly to the NDB API to reduce the result set befor
   },
   {
     name: 'delete_tag',
+    annotations: { readOnlyHint: false, destructiveHint: true, idempotentHint: true, openWorldHint: true },
     description: `Delete a tag from NDB.
     
     **Key Features:**
@@ -1931,6 +1991,7 @@ These parameters are sent directly to the NDB API to reduce the result set befor
   // Storage Consumption & Monitoring
   {
     name: 'get_storage_overview',
+    annotations: { readOnlyHint: true, openWorldHint: true },
     description: `Get complete storage consumption overview across the entire NDB environment.
     
     Returns aggregated storage metrics for:
@@ -1959,6 +2020,7 @@ These parameters are sent directly to the NDB API to reduce the result set befor
   },
   {
     name: 'get_tms_storage_overview',
+    annotations: { readOnlyHint: true, openWorldHint: true },
     description: `Get Time Machine storage consumption overview across clusters and object stores.
     
     Provides storage metrics for all Time Machines grouped by cluster or top Time Machines by storage consumption.
@@ -1995,6 +2057,7 @@ These parameters are sent directly to the NDB API to reduce the result set befor
   },
   {
     name: 'get_tms_consumption',
+    annotations: { readOnlyHint: true, openWorldHint: true },
     description: `Get detailed Time Machine storage consumption breakdown for snapshots and log backups.
     
     Shows storage usage by backup type and cluster/object store distribution.
@@ -2030,6 +2093,7 @@ These parameters are sent directly to the NDB API to reduce the result set befor
   },
   {
     name: 'get_tms_storage_trend',
+    annotations: { readOnlyHint: true, openWorldHint: true },
     description: `Get historical and forecasted storage trend for a Time Machine on a specific cluster.
     
     Provides trend analysis for capacity planning and growth forecasting.
@@ -2083,6 +2147,7 @@ These parameters are sent directly to the NDB API to reduce the result set befor
   },
   {
     name: 'get_cluster_storage_trend',
+    annotations: { readOnlyHint: true, openWorldHint: true },
     description: `Get historical and forecasted storage trend for all Time Machines on a cluster.
     
     Provides cluster-wide storage trend analysis for capacity planning.
@@ -2124,6 +2189,7 @@ These parameters are sent directly to the NDB API to reduce the result set befor
   },
   {
     name: 'get_source_storage_trend',
+    annotations: { readOnlyHint: true, openWorldHint: true },
     description: `Get historical and forecasted storage trend for a specific source (database).
     
     Provides per-database storage growth analysis.
@@ -2166,6 +2232,7 @@ These parameters are sent directly to the NDB API to reduce the result set befor
   },
   {
     name: 'get_clone_storage_trend',
+    annotations: { readOnlyHint: true, openWorldHint: true },
     description: `Get historical and forecasted storage trend for a specific clone.
     
     Provides clone-specific storage growth analysis for lifecycle management.
