@@ -63,6 +63,7 @@ Get detailed information for a specific database.
 - `valueType` (optional): Type of identifier - `id`, `name`
 - `detailed` (optional): Load full details (boolean)
 - `loadDbserverCluster` (optional): Include cluster info (boolean)
+- `loadMetrics` (optional): Include storage capacity and usage metrics (boolean)
 
 **Example Usage:**
 ```
@@ -113,6 +114,7 @@ Update database properties like name, description, or tags.
 - `name` (optional): New database name
 - `description` (optional): New description
 - `tags` (optional): Array of tag objects
+- `resetName`, `resetDescription`, `resetTags` (optional, default `false`): Clear the corresponding field instead of setting a new value
 
 **Example Usage:**
 ```
@@ -128,6 +130,7 @@ Remove a database from NDB management. `delete` and `remove` are mutually exclus
 - `delete` (optional, default `false`): Physically delete the database from NDB and the dbserver
 - `remove` (optional, default `false`): Remove from NDB management only, keep the database on the dbserver
 - `deleteTimeMachine` (optional, default `false`): Delete associated time machine
+- `requiresUserValidation` (optional, default `true`): While true, returns the operation details for review instead of executing; must be explicitly set to `false` after user confirmation to actually remove the database
 
 **Example Usage:**
 ```
@@ -142,7 +145,8 @@ Restore a database to a specific point in time or from a snapshot.
 - `databaseId` (required): Database UUID
 - `userPitrTimestamp` (optional): Point-in-time to restore to, ISO 8601 date-time (format `YYYY-MM-DD HH:mm:ss`, GMT)
 - `snapshotId` (optional): Snapshot ID to restore from
-- `actionArguments` (optional): Array of `{name, value}`, where `name` is `sameLocation` (boolean, required) or `newLocationPath` (string, required when `sameLocation` is `false`)
+- `actionArguments` (required): Array of `{name, value}`, where `name` is `sameLocation` (boolean, required) or `newLocationPath` (string, required when `sameLocation` is `false`)
+- `requiresUserValidation` (optional, default `true`): While true, returns the restore parameters for review instead of executing; must be explicitly set to `false` after user confirmation to actually restore the database
 
 **Example Usage:**
 ```
@@ -231,6 +235,7 @@ Deregister (and optionally delete) a database server from NDB.
 - `dbserverId` (required): Database server ID
 - `delete` (optional): Delete the dbserver VM from the cluster
 - `remove` (optional): Clean up the dbserver from NDB
+- `requiresUserValidation` (optional, default `true`): While true, returns the operation details for review instead of executing; must be explicitly set to `false` after user confirmation to actually deregister the dbserver
 
 **Example Usage:**
 ```
@@ -276,11 +281,19 @@ Create a new database clone from a time machine.
 - `name` (required): Clone name
 - `description` (optional): Clone description
 - `snapshotId` (optional): Specific snapshot to clone from
+- `latestSnapshot` (optional, default `false`): Use the latest available snapshot instead of a specific `snapshotId`
 - `createDbserver` (optional): Create new database server for clone (boolean)
+- `clustered` (optional, default `false`): Create a clustered clone deployment where supported
 - `nxClusterId` (optional): Target Nutanix cluster ID
+- `dbserverId` / `dbserverClusterId` / `dbserverLogicalClusterId` (optional): Existing database server or cluster to host the clone (when not creating a new one)
+- `nodeCount` / `nodes` (optional): Clustered clone node configuration
 - `computeProfileId` (optional): Compute profile ID
 - `networkProfileId` (optional): Network profile ID
+- `databaseParameterProfileId` (optional): Database parameter profile ID
+- `tags` (optional): Array of tag objects
+- `lcmConfig` (optional): Lifecycle management configuration
 - `actionArguments` (optional): Clone-specific arguments
+- `requiresUserValidation` (optional, default `true`): While true, returns suggested parameters for review instead of executing; must be explicitly set to `false` after user confirmation to actually create the clone
 
 **Example Usage:**
 ```
@@ -309,6 +322,7 @@ Delete/deregister a clone.
 - `cloneId` (required): Clone ID
 - `delete` (optional): Delete the clone database (boolean)
 - `remove` (optional): Remove clone infrastructure (boolean)
+- `requiresUserValidation` (optional, default `true`): While true, returns the operation details for review instead of executing; must be explicitly set to `false` after user confirmation to actually delete/deregister the clone
 
 **Example Usage:**
 ```
@@ -520,6 +534,7 @@ Delete a specific snapshot.
 
 **Parameters:**
 - `snapshotId` (required): Snapshot UUID
+- `requiresUserValidation` (optional, default `true`): While true, returns the operation details for review instead of executing; must be explicitly set to `false` after user confirmation to actually delete the snapshot
 
 **Example Usage:**
 ```
@@ -638,9 +653,20 @@ List recent NDB operations.
 
 **Parameters:**
 - `days` (optional): Number of days to look back
-- `entityId` (optional): Filter by entity ID
+- `entityId` / `entityName` / `entityType` (optional): Filter by the affected entity
 - `status` (optional): Filter by operation status
-- `limit` (optional): Limit number of results
+- `type` (optional): Filter by operation type
+- `dbserverId` (optional): Filter by database server ID
+- `ip` (optional): Filter by IP address
+- `clientId` (optional): Filter by client ID
+- `operationId` (optional): Filter by operation ID
+- `hideSubops` (optional): Hide sub-operations (boolean)
+- `systemTriggered` / `userTriggered` / `scheduled` (optional): Filter by what triggered the operation (boolean)
+- `eraServer` (optional): Filter by era server (boolean)
+- `dateSubmitted` / `fromTime` / `toTime` / `timestamp` (optional): Date/time filters
+- `timeZone` (optional): Time zone for timestamps (default: UTC)
+- `descending` (optional): Sort descending (boolean)
+- `limit` (optional): Maximum number of results to return. Sent directly to the NDB API (native filter, unlike the post-fetch `limit` on other `list_*` tools)
 
 **Example Usage:**
 ```
@@ -791,6 +817,7 @@ Delete a tag. The tag must not be assigned to any entity.
 
 **Parameters:**
 - `id` (required): Tag ID
+- `requiresUserValidation` (optional, default `true`): While true, returns the operation details for review instead of executing; must be explicitly set to `false` after user confirmation to actually delete the tag
 
 **Example Usage:**
 ```
