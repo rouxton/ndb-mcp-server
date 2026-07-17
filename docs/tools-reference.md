@@ -33,10 +33,8 @@ NDB_VERIFY_SSL=true      # Optional, default true
 List all databases registered with NDB.
 
 **Parameters:**
-- `valueType` (optional): Filter type - `id`, `name`, `database-name`
-- `value` (optional): Filter value corresponding to valueType
+- `valueType` / `value` (optional): Comma-separated attribute names to filter on — not a fixed identifier type. Supports `name`, `description`, `ownerId`, `dateCreated`, `dateModified`, `clustered`, `eraCreated`, `databaseName`, `type`, `status`, `dbserverLogicalClusterId`, `timeMachineId`, `properties.version` (requires `detailed=true`), `tags.<tagName>`, with operators `!`, `=`, `>`/`<`/`>=`/`<=`, `*wildcard*`, and `&`/`|` grouping.
 - `detailed` (optional): Load detailed information (boolean)
-- `loadDbserverCluster` (optional): Include cluster information (boolean)
 - `limit` (optional): Maximum number of results to return, applied after filtering. Omit to return all matches.
 - `offset` (optional, default `0`): Number of results to skip before applying `limit`
 
@@ -62,7 +60,7 @@ Get detailed information for a specific database.
 
 **Parameters:**
 - `databaseId` (required): Database identifier
-- `valueType` (optional): Type of identifier - `id`, `name`, `database-name`
+- `valueType` (optional): Type of identifier - `id`, `name`
 - `detailed` (optional): Load full details (boolean)
 - `loadDbserverCluster` (optional): Include cluster info (boolean)
 
@@ -158,11 +156,9 @@ Restore database from snapshot abc123 to the same location
 Get list of all database servers.
 
 **Parameters:**
-- `valueType` (optional): Filter type - `ip`, `name`, `vm-cluster-name`, `vm-cluster-uuid`, `dbserver-cluster-id`, `nx-cluster-id`, `fqdn`
-- `value` (optional): Filter value corresponding to valueType
+- `valueType` / `value` (optional): Comma-separated attribute names to filter on — not a fixed identifier type. Supports `name`, `description`, `ipAddresses`, `fqdns`, `status`, `nxClusterId`, `databaseType`, `dbserverClusterId`, `databases`/`databases.<property>` (requires `loadDatabases=true`), `clones`/`clones.<property>` (requires `loadClones=true`), `properties.<name>` (e.g. `properties.application_version`), `tags.<tagName>`, with operators `!`, `=`, `>`/`<`/`>=`/`<=`, `*wildcard*`, and `&`/`|` grouping.
 - `loadDatabases` (optional): Populate a `databases` field with the original (non-clone) databases hosted on each server (boolean)
 - `loadClones` (optional): Populate a separate `clones` field with the clone databases hosted on each server (boolean)
-- `detailed` (optional): Load entities with entire details (boolean)
 - `limit` (optional): Maximum number of results to return, applied after filtering. Omit to return all matches.
 - `offset` (optional, default `0`): Number of results to skip before applying `limit`
 
@@ -248,9 +244,7 @@ Delete database server VM and clean up its infrastructure
 List all database clones.
 
 **Parameters:**
-- `valueType` (optional): Filter type - `id`, `name`, `database-name`
-- `value` (optional): Filter value
-- `detailed` (optional): Load detailed information (boolean)
+- `valueType` / `value` (optional): Comma-separated attribute names to filter on — not a fixed identifier type. Supports `id`, `name`, `description`, `ownerId`, `dateCreated`, `dateModified`, `databaseName`, `type`, `status`, `dbserverLogicalClusterId`, `timeMachineId`, `parentTimeMachineId`, `timeZone`, `tags.<tagName>`, with operators `!`, `=`, `>`/`<`/`>=`/`<=`, `*wildcard*`, and `&`/`|` grouping. Engine/software version isn't in this object — use `get_clone` with `detailed=true`, or `list_dbservers` with `properties.application_version`.
 - `limit` (optional): Maximum number of results to return, applied after filtering. Omit to return all matches.
 - `offset` (optional, default `0`): Number of results to skip before applying `limit`
 
@@ -315,7 +309,6 @@ Delete/deregister a clone.
 - `cloneId` (required): Clone ID
 - `delete` (optional): Delete the clone database (boolean)
 - `remove` (optional): Remove clone infrastructure (boolean)
-- `deleteTimeMachine` (optional): Delete associated time machine (boolean)
 
 **Example Usage:**
 ```
@@ -329,10 +322,7 @@ Soft delete clone but keep snapshots
 Get list of all time machines.
 
 **Parameters:**
-- `valueType` (optional): Filter type - `id`, `name`
-- `value` (optional): Filter value
-- `loadDatabase` (optional): Include database info (boolean)
-- `loadClones` (optional): Include clone info (boolean)
+- `valueType` / `value` (optional): Comma-separated attribute names to filter on — not a fixed identifier type. Supports `status`, `type`, `databaseId`, `slaId`, `scheduleId`, `ownerId`, `dateCreated`, `dateModified`, `zeroSla`, `slaSet`, `continuousRecoveryEnabled`, `properties` (count) / `properties.<name>` (looks up a property by exact name, e.g. `properties.CLONE_COUNT` — not a wildcard search over property names), `tags.<tagName>`, with operators `!`, `=`, `>`/`<`/`>=`/`<=`, `*wildcard*`, and `&`/`|` grouping.
 - `limit` (optional): Maximum number of results to return, applied after filtering. Omit to return all matches.
 - `offset` (optional, default `0`): Number of results to skip before applying `limit`
 
@@ -553,15 +543,18 @@ Replicate snapshot abc123 to the DR cluster
 ## Infrastructure Tools
 
 ### `list_clusters`
-List all Nutanix clusters.
+List all Nutanix clusters, with reduced fields (id, name, uniqueName, ipAddresses, fqdns, description, cloudType, dateCreated, dateModified, ownerId, status, version, hypervisorType, hypervisorVersion).
 
 **Parameters:**
-- `includeManagementServerInfo` (optional): Include management server information (boolean)
+- `valueType` / `value` (optional): Comma-separated attribute names to filter on — supports all returned fields, including array length (e.g. `ipAddresses`, `fqdns`), with operators `!`, `=`, `>`/`<`/`>=`/`<=` (numbers, dotted versions, dates YYYY-MM-DD), `*wildcard*`, and `&`/`|` grouping.
+- `limit` (optional): Maximum number of results to return, applied after filtering. Omit to return all matches.
+- `offset` (optional, default `0`): Number of results to skip before applying `limit`
 
 **Example Usage:**
 ```
 Show all available clusters
-List clusters with their capacity
+List clusters with a name containing 'prod'
+List clusters running AOS 6.5 or higher
 ```
 
 ### `get_cluster`
@@ -1086,7 +1079,7 @@ Get usage history and cleanup recommendations for clone ID 54321
 ### Capacity Planning Workflow
 1. `get_storage_overview()` → Identify overall trends
 2. `get_cluster_storage_trend(clusterId)` → Focus on specific cluster
-3. `get_time_machine_storage_trend(tmId, clusterId)` → Detailed Time Machine analysis
+3. `get_tms_storage_trend(timeMachineId, clusterId)` → Detailed Time Machine analysis
 4. Plan storage expansion based on forecasted growth
 
 ### Cost Analysis by Database
