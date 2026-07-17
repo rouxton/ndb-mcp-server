@@ -708,9 +708,9 @@ async function handleUpdateDatabase(args: any) {
     name: args.name,
     description: args.description,
     tags: args.tags,
-    resetName: args.resetName !== undefined ? args.resetName : true,
-    resetDescription: args.resetDescription !== undefined ? args.resetDescription : true,
-    resetTags: args.resetTags !== undefined ? args.resetTags : true
+    resetName: args.resetName !== undefined ? args.resetName : false,
+    resetDescription: args.resetDescription !== undefined ? args.resetDescription : false,
+    resetTags: args.resetTags !== undefined ? args.resetTags : false
   };
   return await ndbClient.patch(`/databases/${args.databaseId}`, data);
 }
