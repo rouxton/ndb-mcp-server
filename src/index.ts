@@ -908,12 +908,10 @@ async function handleCreateDbserver(args: any) {
       newDbServerTimeZone: args.newDbServerTimeZone
     };
 
-    // Get engine-specific parameters if not already fetched
-    const inputFile = args.timeMachineId 
-      ? await ndbClient.get(`/tms/${args.timeMachineId}/dbservers/input-file`, {})
-      : await ndbClient.get(`/app_types/${args.databaseType}/dbserver/input-file`, {});
-
-    return await validateParameters(args, inputFile, coreParams, infrastructureParams);
+    // NDB no longer exposes an input-file endpoint for dbserver-only provisioning (neither
+    // /tms/{id}/dbservers/input-file nor /app_types/{type}/dbserver/input-file) — there are no
+    // engine-specific parameters to collect for a standalone VM, so validateParameters gets no inputFile.
+    return await validateParameters(args, null, coreParams, infrastructureParams);
   }
 
   // Remove MCP-specific control parameters before sending to API
