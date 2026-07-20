@@ -868,9 +868,12 @@ async function handleCreateDbserver(args: any) {
     const databaseEngine = timeMachineDetails.type;
     args.databaseType = databaseEngine; // Ensure databaseType is set for suggestions   
   } else if (args.softwareProfileId) {
-    const softwareProfileDetails = await ndbClient.get(`/profiles/${args.softwareProfileId}`);
-    const databaseEngine = softwareProfileDetails.engineType;
-    args.databaseType = databaseEngine; // Ensure databaseType is set for suggestions   
+    // /profiles/{id} (path param) 500s on the NDB API; /profiles?id={id} (query param) is the working form,
+    // consistent with handleGetProfile.
+    const profileResult = await ndbClient.get('/profiles', { id: args.softwareProfileId });
+    const softwareProfileDetails = Array.isArray(profileResult) ? profileResult[0] : profileResult;
+    const databaseEngine = softwareProfileDetails?.engineType;
+    args.databaseType = databaseEngine; // Ensure databaseType is set for suggestions
   } else {
     throw new McpError(ErrorCode.InvalidParams, 'Either timeMachineId or softwareProfileId must be provided.');
   }
