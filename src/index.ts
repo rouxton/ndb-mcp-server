@@ -11,13 +11,12 @@
 // Load environment variables from .env file
 import 'dotenv/config';
 // import "mcps-logger/console"; // Uncomment if you want to use console logging
-import { Server } from '@modelcontextprotocol/sdk/server/index.js';
+import { McpServer } from '@modelcontextprotocol/sdk/server/mcp.js';
 import { StdioServerTransport } from '@modelcontextprotocol/sdk/server/stdio.js';
+import { z } from 'zod';
 import { EngineParameter, ParameterClassification, ValidationResponse } from './types.js';
 import {
-  CallToolRequestSchema,
   ErrorCode,
-  ListToolsRequestSchema,
   McpError,
 } from '@modelcontextprotocol/sdk/types.js';
 
@@ -25,9 +24,10 @@ import { NDBClient, createNDBClient } from './ndb_client.js';
 import { advancedFilter, validateAndCollectMissingParams, mapTags, mapNameValueProperties, paginate } from './utils.js';
 import { tools } from './tools.js';
 import { ProvisionDatabaseRequestSchema, RestoreDatabaseRequestSchema, UpdateTimeMachineRequestSchema, CreateCloneRequestSchema, CreateDbserverRequestSchema } from './schemas.js';
+import { bridgeInputSchema } from './schema_bridge.js';
 import type { ToolCallArgs } from './types.js';
-import { 
-  loadCustomInstructions, 
+import {
+  loadCustomInstructions,
   generateSystemPrompt
 } from './custom_instructions.js';
 
@@ -64,7 +64,7 @@ ${generateSystemPrompt(customInstructionsConfig)}
 `;
 
 // Create the MCP server
-const server = new Server(
+const server = new McpServer(
   {
     name: 'ndb-mcp-server',
     version: '1.4.1', // Updated version with custom instructions support
@@ -96,56 +96,227 @@ try {
   process.exit(1);
 }
 
-// List tools handler
-server.setRequestHandler(ListToolsRequestSchema, async () => {
-  return { tools };
-});
-
-// Call tool handler
-server.setRequestHandler(CallToolRequestSchema, async (request) => {
-  const { name, arguments: args } = request.params;
-
-  try {
-    // Execute the tool and get its response
-    const result = await handleToolCall(name, args as ToolCallArgs);
-
-    // Return the tool result (compact JSON to minimize token usage;
-    // custom instructions are advertised once, in the initialize response, not repeated per call)
-    return {
-      content: [{
-        type: "text",
-        text: JSON.stringify(result)
-      }]
-    };
-  } catch (error) {
-    if (error instanceof McpError) {
-      throw error;
-    }
-    const errorMessage = error instanceof Error ? error.message : 'Unknown error occurred';
-    const statusCode = (error as any).response?.status;
-    const responseData = (error as any).response?.data;
-
-    let detailedError = `NDB API Error: ${errorMessage}`;
-    if (statusCode) {
-      detailedError += ` (HTTP ${statusCode})`;
-    }
-    if (responseData) {
-      detailedError += `\nResponse: ${JSON.stringify(responseData)}`;
-    }
-    // Return error
-    return {
-      content: [{
-        type: "text",
-        text: JSON.stringify({
-          status: 'error',
-          message: errorMessage,
-          details: detailedError,
-          timestamp: new Date().toISOString()
-        })
-      }]
-    };
+// Formats an unexpected failure into the CallToolResult content the server has always returned
+// for it (compact JSON error payload). McpError instances are re-thrown as-is so the SDK surfaces
+// them as protocol-level errors, exactly as before the McpServer migration.
+function toToolError(error: unknown): { content: [{ type: 'text'; text: string }] } {
+  if (error instanceof McpError) {
+    throw error;
   }
-});
+  const errorMessage = error instanceof Error ? error.message : 'Unknown error occurred';
+  const statusCode = (error as any).response?.status;
+  const responseData = (error as any).response?.data;
+
+  let detailedError = `NDB API Error: ${errorMessage}`;
+  if (statusCode) {
+    detailedError += ` (HTTP ${statusCode})`;
+  }
+  if (responseData) {
+    detailedError += `\nResponse: ${JSON.stringify(responseData)}`;
+  }
+  return {
+    content: [{
+      type: 'text',
+      text: JSON.stringify({
+        status: 'error',
+        message: errorMessage,
+        details: detailedError,
+        timestamp: new Date().toISOString()
+      })
+    }]
+  };
+}
+
+// Wraps a successful handler result in the compact CallToolResult shape every tool has always
+// returned (minimized JSON; custom instructions are advertised once in the initialize response,
+// not repeated per call).
+function toToolResult(result: any): { content: [{ type: 'text'; text: string }] } {
+  return { content: [{ type: 'text', text: JSON.stringify(result) }] };
+}
+
+// Shared per-tool callback wrapper, replacing the single CallToolRequestSchema handler that
+// existed before the McpServer migration (registerTool requires one callback per tool).
+function makeToolHandler(fn: (args: any) => Promise<any>) {
+  return async (args: any) => {
+    try {
+      return toToolResult(await fn(args));
+    } catch (error) {
+      return toToolError(error);
+    }
+  };
+}
+
+// Not-yet-migrated tools are still routed through handleToolCall's switch and registered here
+// with a permissive bridge schema (see schema_bridge.ts). Each migration batch removes its tools
+// from the `tools` array in tools.ts and registers them individually below instead, with a
+// hand-crafted Zod schema.
+for (const tool of tools) {
+  server.registerTool(
+    tool.name,
+    {
+      description: tool.description,
+      inputSchema: bridgeInputSchema(tool.inputSchema),
+      annotations: tool.annotations
+    },
+    makeToolHandler((args) => handleToolCall(tool.name, args as ToolCallArgs))
+  );
+}
+
+///////////////////////////////////
+// Tag Management (migrated to native Zod schemas)
+///////////////////////////////////
+server.registerTool(
+  'list_tags',
+  {
+    description: `Get all tags. Tags can be filtered by entity type, ID, and name.
+
+    **Available Filters:**
+    - **entityType**: Filter by entity type - DATABASE, TIME_MACHINE, CLONE, DATABASE_SERVER
+    - **id**: Filter tags by tag ID
+    - **name**: Filter tags by tag name
+
+    **Returned Fields:**
+    - id: Tag ID
+    - name: Tag name
+    - description: Tag description
+    - owner: Owner of the tag
+    - required: Whether the tag is required
+    - status: Tag status (ENABLED or DEPRECATED)
+    - entityType: Type of entity this tag applies to
+    - values: Number of values assigned to this tag
+    - dateCreated: Creation timestamp
+    - dateModified: Last modification timestamp
+
+    **Use Cases:**
+    - List all available tags in the NDB system
+    - Find tags for a specific entity type (e.g., all DATABASE tags)
+    - Get tag information for assignment to entities
+    - Search for specific tags by name or ID
+
+    **Note:** Tags must be pre-existing in NDB before they can be assigned to any entity such as databases, clones, time machines, or database servers.
+    `,
+    inputSchema: {
+      entityType: z.enum(['DATABASE', 'TIME_MACHINE', 'CLONE', 'DATABASE_SERVER']).describe('Filter tags by entity type').optional(),
+      id: z.string().describe('Filter tags by tag ID').optional(),
+      name: z.string().describe('Filter tags by tag name').optional()
+    },
+    annotations: { readOnlyHint: true, openWorldHint: true }
+  },
+  makeToolHandler(handleListTags)
+);
+
+server.registerTool(
+  'create_tag',
+  {
+    description: `Create a new tag in NDB.
+
+    **Key Features:**
+    - Create a new tag that can be assigned to various entity types
+    - Tags can be marked as required for organization purposes
+    - Tags can have ENABLED or DEPRECATED status
+
+    **Parameters:**
+    - **name** (required): The name of the tag
+    - **entityType** (required): Type of entity this tag applies to (DATABASE, TIME_MACHINE, CLONE, DATABASE_SERVER)
+    - **description** (optional): Description for the tag
+    - **required** (optional, default: false): Whether this tag is required for entities
+    - **status** (optional, default: ENABLED): Tag status - ENABLED or DEPRECATED
+
+    **Use Cases:**
+    - Create tags for organizing and categorizing entities
+    - Use tags for cost allocation (e.g., "CostCenter"), environment tracking (prod, dev, test), or business units
+    - Create required tags to enforce consistent tagging across entities
+    - Create tags before assigning them to databases, clones, time machines, or database servers
+
+    **Note:** Tag names should be unique and descriptive. The entityType determines which entity types can use this tag.
+    `,
+    inputSchema: {
+      name: z.string().describe('The name of the tag'),
+      entityType: z.enum(['DATABASE', 'TIME_MACHINE', 'CLONE', 'DATABASE_SERVER']).describe('Type of entity this tag applies to'),
+      description: z.string().describe('Description for the tag').optional(),
+      required: z.boolean().describe('Whether this tag is required for entities').default(false),
+      status: z.enum(['ENABLED', 'DEPRECATED']).describe('Tag status').default('ENABLED')
+    },
+    annotations: { readOnlyHint: false, destructiveHint: false, idempotentHint: false, openWorldHint: true }
+  },
+  makeToolHandler(handleCreateTag)
+);
+
+server.registerTool(
+  'update_tag',
+  {
+    description: `Update an existing tag in NDB.
+
+    **Key Features:**
+    - Update tag properties (name, description, owner, status)
+    - Change whether a tag is required or optional
+    - Enable or deprecate tags
+
+    **Parameters:**
+    - **id** (required): The ID of the tag to update
+    - **name** (required): New name for the tag
+    - **owner** (required): Owner ID for the tag
+    - **description** (optional): New description for the tag
+    - **required** (optional): Whether this tag is required for entities
+    - **status** (optional): Tag status - ENABLED or DEPRECATED
+
+    **Use Cases:**
+    - Rename tags for clarity or consistency
+    - Update tag descriptions to reflect current usage
+    - Change tag ownership
+    - Deprecate tags that are no longer in use
+    - Modify tag requirements as organization policies change
+
+    **Important:** The owner parameter is required when updating a tag and must be a valid user ID in the system.
+    `,
+    inputSchema: {
+      id: z.string().describe('The ID of the tag to update'),
+      name: z.string().describe('New name for the tag'),
+      owner: z.string().describe('Owner ID for the tag'),
+      description: z.string().describe('New description for the tag').optional(),
+      required: z.boolean().describe('Whether this tag is required for entities').optional(),
+      status: z.enum(['ENABLED', 'DEPRECATED']).describe('Tag status').optional()
+    },
+    annotations: { readOnlyHint: false, destructiveHint: true, idempotentHint: true, openWorldHint: true }
+  },
+  makeToolHandler(handleUpdateTag)
+);
+
+server.registerTool(
+  'delete_tag',
+  {
+    description: `Delete a tag from NDB.
+
+    **Key Features:**
+    - Remove a tag from the system
+    - Tag must not be assigned to any entities before deletion
+
+    **Parameters:**
+    - **id** (required): The ID of the tag to delete
+
+    **Use Cases:**
+    - Remove tags that are no longer needed
+    - Clean up obsolete tag definitions
+    - Remove deprecated tags from the system
+
+    **Important:**
+    - Before deleting a tag, ensure it is not assigned to any databases, clones, time machines, or database servers
+    - Verify tag assignments before attempting deletion to avoid errors
+    - The operation will fail if the tag is still in use
+
+    **Parameter: requiresUserValidation**
+    - Default: true (requires explicit user validation)
+    - While true, returns the operation details for review instead of executing
+    - Must be explicitly set to false, after user confirmation, to actually delete the tag
+    `,
+    inputSchema: {
+      id: z.string().describe('The ID of the tag to delete'),
+      requiresUserValidation: z.boolean().describe('When true (default), returns the operation details for review instead of executing. Must be explicitly set to false, after user confirmation, to actually delete the tag.').default(true)
+    },
+    annotations: { readOnlyHint: false, destructiveHint: true, idempotentHint: true, openWorldHint: true }
+  },
+  makeToolHandler(handleDeleteTag)
+);
 
 /**
  * Handle tool calls by routing to appropriate handlers
@@ -259,16 +430,6 @@ async function handleToolCall(name: string, args: ToolCallArgs): Promise<any> {
       return handleListRoles(args);  
     case 'get_current_user':
       return handleGetCurrentUser();
-
-    // Tag Management
-    case 'list_tags':
-      return handleListTags(args);
-    case 'create_tag':
-      return handleCreateTag(args);
-    case 'update_tag':
-      return handleUpdateTag(args);
-    case 'delete_tag':
-      return handleDeleteTag(args);
 
     // Storage Consumption & Monitoring
     case 'get_storage_overview':
