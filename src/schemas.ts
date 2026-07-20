@@ -89,11 +89,11 @@ const NodeSchema = z.object({
 const lcmConfigSchema = z.object({
   databaseLCMConfig: z.object({
     expiryDetails: z.object({
-      expiryInDays: z.number().min(1).default(30).optional(),
+      expiryInDays: z.number().min(1).default(30),
       expiryDateTimezone: z.string().optional()
     }),
     refreshDetails: z.object({
-      refreshInDays: z.number().min(1).default(10).optional(),
+      refreshInDays: z.number().min(1).default(10),
       refreshTime: z.string().optional(),
       refreshDateTimezone: z.string().optional()
     }),
@@ -134,7 +134,7 @@ export const ProvisionDatabaseRequestSchema = z.object({
   dbserverId: z.string().optional(),
   sshPublicKey: z.string().optional(),
   autoTuneStagingDrive: z.boolean().optional(),
-  requiresUserValidation: z.boolean().default(true).optional(),
+  requiresUserValidation: z.boolean().default(true),
   testMode: z.boolean().optional()
 }).superRefine((data, ctx) => {
   // Enforce required fields (base and engine-specific)
@@ -263,7 +263,7 @@ export const RestoreDatabaseRequestSchema = z.object({
     "timestamp must be a valid ISO 8601 date-time string"
   ),
   snapshotId: z.string().optional(),
-  requiresUserValidation: z.boolean().default(true).optional(),
+  requiresUserValidation: z.boolean().default(true),
   actionArguments: z.array(
     z.object({
       name: z.enum(["sameLocation", "newLocationPath"]),
@@ -323,14 +323,14 @@ export const CreateCloneRequestSchema = z.object({
   name: z.string().optional(),
   description: z.string().optional(),
   createDbserver: z.boolean().optional(),
-  clustered: z.boolean().default(false).optional(),
+  clustered: z.boolean().default(false),
   nxClusterId: z.string().optional(),
   dbserverId: z.string().optional(),
   dbserverClusterId: z.string().optional(),
   dbserverLogicalClusterId: z.string().optional(),
   timeMachineId: z.string().optional(),
   snapshotId: z.string().optional(),
-  latestSnapshot: z.boolean().default(false).optional(),
+  latestSnapshot: z.boolean().default(false),
   nodeCount: z.number().min(1).optional(),
   nodes: z.array(NodeSchema).optional(),
   tags: z.array(TagSchema).optional(),
@@ -346,7 +346,7 @@ export const CreateCloneRequestSchema = z.object({
       })
     )
     .optional(),
-  requiresUserValidation: z.boolean().default(true).optional(),
+  requiresUserValidation: z.boolean().default(true),
 }).superRefine((data, ctx) => {
   if (!data.name) {
     ctx.addIssue({path: ["name"], message: "Clone name is required", code: z.ZodIssueCode.custom});
@@ -422,7 +422,7 @@ export const CreateDbserverRequestSchema = z.object({
   softwareProfileVersionId: z.string().optional(),
   timeMachineId: z.string().optional(),
   snapshotId: z.string().optional(),
-  latestSnapshot: z.boolean().default(true).optional(),  
+  latestSnapshot: z.boolean().default(true),
   computeProfileId: z.string().optional(),
   networkProfileId: z.string().optional(),
   newDbServerTimeZone: z.string().optional(),
@@ -432,7 +432,7 @@ export const CreateDbserverRequestSchema = z.object({
       value: z.union([z.string(), z.number(), z.boolean()])
     })
   ).optional(),
-  requiresUserValidation: z.boolean().default(true).optional()
+  requiresUserValidation: z.boolean().default(true)
 }).superRefine((data, ctx) => {
   if (!data.name) {
     ctx.addIssue({ path: ["name"], message: "name is required", code: z.ZodIssueCode.custom });
