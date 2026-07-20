@@ -1527,8 +1527,10 @@ server.registerTool(
     // Not a z.object().superRefine() here: this SDK version's normalizeObjectSchema only
     // recognizes plain ZodObject for inputSchema, so a ZodEffects wrapper (what .superRefine()
     // produces) silently blanks the advertised JSON schema in tools/list (falls back to
-    // EMPTY_OBJECT_JSON_SCHEMA) even though runtime validation itself still works. The
-    // delete/remove mutual-exclusivity check stays in handleDeleteDbserver, unchanged.
+    // EMPTY_OBJECT_JSON_SCHEMA) even though runtime validation itself still works. Upstream bug:
+    // https://github.com/modelcontextprotocol/typescript-sdk/issues/2145 (open as of SDK 1.29.0).
+    // The delete/remove mutual-exclusivity check stays in handleDeleteDbserver, unchanged; once
+    // the SDK issue is fixed, it could move into the schema instead.
     inputSchema: {
       dbserverId: z.string().describe('ID of the Database Server to deregister.'),
       delete: z.boolean().describe('If true, physically deletes the dbserver VM and its associated storage from the infrastructure. Mutually exclusive with remove.').default(false),
