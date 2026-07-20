@@ -318,6 +318,382 @@ server.registerTool(
   makeToolHandler(handleDeleteTag)
 );
 
+///////////////////////////////////
+// Infrastructure & Reference Data (migrated to native Zod schemas)
+///////////////////////////////////
+server.registerTool(
+  'list_clusters',
+  {
+    description: `Get list of all Nutanix clusters with advanced filtering and reduced schema mapping. Returns only the most relevant fields for each cluster.
+
+**Returned fields:**
+- id: string
+- name: string
+- uniqueName: string
+- ipAddresses: string[]
+- fqdns: string[]
+- description: string
+- cloudType: string
+- dateCreated: string
+- dateModified: string
+- ownerId: string
+- status: string
+- version: string
+- hypervisorType: string
+- hypervisorVersion: string
+
+**Advanced Filtering:**
+- Use valueType/value to filter the result set after mapping. Supports all returned fields, including array length (e.g. ipAddresses, fqdns).
+- Operators: !value (not), =value (exact match), >value/<value/>=value/<=value (comparison — works on numbers, dotted versions, and dates YYYY-MM-DD), *value*/value*/*value (contains/starts with/ends with). Combine values with & (AND) and | (OR) inside a single value.
+- Multiple filters: combine with comma-separated valueType/value pairs
+- Examples:
+  - Find clusters with name containing 'prod': valueType="name", value="*prod*"
+  - Find clusters with more than one IP: valueType="ipAddresses", value=">1"
+  - Find clusters not in READY status: valueType="status", value="!READY"
+  - Find clusters created after 2024-01-01: valueType="dateCreated", value=">2024-01-01"
+  - Find clusters running AOS 6.5 or higher: valueType="version", value=">=6.5"
+- **Unsure of an exact field name or its value format?** Call this tool once with limit=1 to sample a real record before refining your filter.
+
+**Performance Note:** Always use specific filters to reduce result set size in large environments.
+`,
+    inputSchema: {
+      valueType: z.string().describe('Comma-separated list of attribute names to filter on (e.g. "name", "status,cloudType")').optional(),
+      value: z.string().describe('Comma-separated list of values corresponding to valueType. Use operators: !value (not), >value/<value (comparison), *value* (contains).').optional(),
+      limit: z.number().describe('Maximum number of results to return (applied after filtering). Omit to return all matching results.').optional(),
+      offset: z.number().describe('Number of results to skip before applying limit (for paging through results). Ignored if limit is not set.').default(0)
+    },
+    annotations: { readOnlyHint: true, openWorldHint: true }
+  },
+  makeToolHandler(handleListClusters)
+);
+
+server.registerTool(
+  'get_cluster',
+  {
+    description: 'Get full details for a single Nutanix cluster by ID. Use list_clusters with filters instead when looking at more than one cluster.',
+    inputSchema: {
+      clusterId: z.string().describe('Cluster ID')
+    },
+    annotations: { readOnlyHint: true, openWorldHint: true }
+  },
+  makeToolHandler(handleGetCluster)
+);
+
+server.registerTool(
+  'get_cluster_by_name',
+  {
+    description: 'Get full details for a single Nutanix cluster by name, as an alternative to get_cluster when only the name is known.',
+    inputSchema: {
+      clusterName: z.string().describe('Cluster name')
+    },
+    annotations: { readOnlyHint: true, openWorldHint: true }
+  },
+  makeToolHandler(handleGetClusterByName)
+);
+
+server.registerTool(
+  'list_profiles',
+  {
+    description: `Get a list of all profiles with advanced filtering options.
+
+**Profile types:**
+- **Software**: The image that will be used to create the database (e.g. a specific version of PostgreSQL, Oracle, etc.).
+- **Compute**: The resources that will be allocated to the database (CPU, RAM, etc.). Compute profiles are database engine agnostic, meaning they can be used for any database engine.
+- **Network**: The network configuration that will be applied to the database (VLAN, subnet, etc.).
+- **Database_Parameter**: The database parameters that will be applied to the database (init parameters, tuning, etc.).
+- **WindowsDomain**: The Windows domain configuration for SQL Server databases (engine will always be sqlserver_database).
+
+**API-side filtering parameters:**
+- **engine**: Filter by database engine (e.g. postgres_database, oracle_database, etc.)
+- **type**: Filter by profile type (Software, Compute, Network, Database_Parameter)
+
+These parameters are sent directly to the NDB API to reduce the result set before advanced filtering is applied.
+
+**Advanced Filtering (MCP server-side):**
+- Use valueType/value to filter the result set returned by the API before sending to the LLM.
+- Supports filtering on top-level profile fields and nested properties of versions (e.g. versions.name, versions.published, versions.length).
+- Operators: !value (not), =value (exact match), >value/<value/>=value/<=value (comparison — works on numbers, dotted versions, and dates YYYY-MM-DD), *value*/value*/*value (contains/starts with/ends with). Combine values with & (AND) and | (OR) inside a single value.
+- Multiple filters: combine with comma-separated valueType/value pairs
+- Example: Find all user-defined PostgreSQL software profiles with at least 2 published versions: valueType="engineType,type,systemProfile,versions.length,versions.published", value="postgres_database,Software,false,>=2,true"
+- **Unsure of an exact field name or its value format?** Call this tool once with limit=1 and engine/type filters to sample a real profile before refining your filter.
+
+**Available valueType fields:**
+- **id, name, description, owner, engineType, type, nxClusterId, dbVersion, systemProfile, dateCreated, dateModified** (top-level)
+- **versions.length**: Number of versions
+- **versions.<property>**: Any property of a version (e.g. versions.name, versions.published, versions.version)
+- **versions.properties.<name>**: A named engine-specific property of a version's own properties array (name/value pairs, e.g. version-specific settings) — sample first (limit=1) if the exact name is unknown
+
+**Returned fields:**
+- Only the following fields are included: id, name, description, dateCreated, dateModified, owner, engineType, type, nxClusterId, topology, dbVersion, systemProfile, assocDbServers, assocDatabases, latestVersion, latestVersionId, versions (with the same fields for each version).
+
+**Use Cases:**
+- List all available software or compute profiles for a given engine
+- Filter profiles by owner, type, or cluster
+- Search for profiles with specific naming patterns
+- Filter on the number or properties of versions (e.g. only profiles with published versions)
+- Get a concise overview of profile versions and their publication status
+`,
+    inputSchema: {
+      engine: z.enum(['oracle_database', 'postgres_database', 'sqlserver_database', 'mariadb_database', 'mysql_database', 'mongodb_database']).describe('Filter by database engine').optional(),
+      type: z.enum(['Software', 'Compute', 'Network', 'Database_Parameter', 'WindowsDomain']).describe('Filter by profile type').optional(),
+      valueType: z.string().describe('Comma-separated list of fields to filter on (e.g. "name,type,systemProfile")').optional(),
+      value: z.string().describe('Comma-separated list of values to filter by (e.g. "*prod*,Software,false")').optional(),
+      limit: z.number().describe('Maximum number of results to return (applied after filtering). Omit to return all matching results.').optional(),
+      offset: z.number().describe('Number of results to skip before applying limit (for paging through results). Ignored if limit is not set.').default(0)
+    },
+    annotations: { readOnlyHint: true, openWorldHint: true }
+  },
+  makeToolHandler(handleListProfiles)
+);
+
+server.registerTool(
+  'get_profile',
+  {
+    description: 'Get full details for a single profile (Software, Compute, Network, or Database_Parameter) by ID or name, including all its versions. Use list_profiles with filters instead when looking at more than one profile.',
+    inputSchema: {
+      profileId: z.string().describe('Profile ID or name'),
+      byName: z.boolean().describe('Whether to search by name instead of ID').default(false),
+      engine: z.enum(['oracle_database', 'postgres_database', 'sqlserver_database', 'mariadb_database', 'mysql_database', 'mongodb_database']).describe('Filter by database engine (required when searching by name)').optional(),
+      type: z.enum(['Software', 'Compute', 'Network', 'Database_Parameter']).describe('Filter by profile type (required when searching by name)').optional()
+    },
+    annotations: { readOnlyHint: true, openWorldHint: true }
+  },
+  makeToolHandler(handleGetProfile)
+);
+
+server.registerTool(
+  'list_slas',
+  {
+    description: 'Get the list of all SLA policies defined in NDB, each describing a backup frequency and retention duration. Use get_sla for full details on a single policy.',
+    inputSchema: {},
+    annotations: { readOnlyHint: true, openWorldHint: true }
+  },
+  makeToolHandler(handleListSlas)
+);
+
+server.registerTool(
+  'get_sla',
+  {
+    description: 'Get full details for a single SLA policy by ID or name.',
+    inputSchema: {
+      slaId: z.string().describe('SLA ID or name'),
+      byName: z.boolean().describe('Whether to search by name instead of ID').default(false)
+    },
+    annotations: { readOnlyHint: true, openWorldHint: true }
+  },
+  makeToolHandler(handleGetSla)
+);
+
+server.registerTool(
+  'list_operations',
+  {
+    description: `Get list of operations (short info) with all supported filters from the NDB API.
+
+**Available parameters:**
+- dbserverId: Filter by database server ID
+- eraServer: Filter by era server (boolean)
+- ip: Filter by IP address
+- clientId: Filter by client ID
+- status: Filter by operation status
+- type: Filter by operation type
+- hideSubops: Hide sub-operations (boolean)
+- systemTriggered: Filter by system-triggered operations (boolean)
+- userTriggered: Filter by user-triggered operations (boolean)
+- scheduled: Filter by scheduled operations (boolean)
+- dateSubmitted: Filter by submission date (string)
+- fromTime: Filter by start time (string)
+- toTime: Filter by end time (string)
+- days: Number of days to look back (string)
+- entityId: Filter by entity ID
+- entityName: Filter by entity name
+- entityType: Filter by entity type
+- timeZone: Time zone for timestamps (default: UTC)
+- descending: Sort descending (boolean)
+- operationId: Filter by operation ID
+- timestamp: Filter by timestamp (string)
+- limit: Limit number of results (string)
+
+**Example usage:**
+- List all failed operations in the last 7 days: status="FAILED", days="7"
+- List operations for a specific database: entityId="<db-id>"
+- List only user-triggered operations: userTriggered=true
+`,
+    inputSchema: {
+      dbserverId: z.string().describe('Filter by database server ID').optional(),
+      eraServer: z.boolean().describe('Filter by era server').optional(),
+      ip: z.string().describe('Filter by IP address').optional(),
+      clientId: z.string().describe('Filter by client ID').optional(),
+      status: z.string().describe('Filter by operation status').optional(),
+      type: z.string().describe('Filter by operation type').optional(),
+      hideSubops: z.boolean().describe('Hide sub-operations').optional(),
+      systemTriggered: z.boolean().describe('Filter by system-triggered operations').optional(),
+      userTriggered: z.boolean().describe('Filter by user-triggered operations').optional(),
+      scheduled: z.boolean().describe('Filter by scheduled operations').optional(),
+      dateSubmitted: z.string().describe('Filter by submission date').optional(),
+      fromTime: z.string().describe('Filter by start time').optional(),
+      toTime: z.string().describe('Filter by end time').optional(),
+      days: z.string().describe('Number of days to look back').optional(),
+      entityId: z.string().describe('Filter by entity ID').optional(),
+      entityName: z.string().describe('Filter by entity name').optional(),
+      entityType: z.string().describe('Filter by entity type').optional(),
+      timeZone: z.string().describe('Time zone for timestamps (default: UTC)').optional(),
+      descending: z.boolean().describe('Sort descending').optional(),
+      operationId: z.string().describe('Filter by operation ID').optional(),
+      timestamp: z.string().describe('Filter by timestamp').optional(),
+      limit: z.number().describe('Maximum number of results to return. Sent directly to the NDB API (native filter, not applied after fetching like on other list_* tools).').optional()
+    },
+    annotations: { readOnlyHint: true, openWorldHint: true }
+  },
+  makeToolHandler(handleListOperations)
+);
+
+server.registerTool(
+  'get_operation',
+  {
+    description: 'Get full details and current status for a single NDB operation (e.g. a provisioning, cloning, or restore task) by ID. Use list_operations with filters instead when looking at more than one operation.',
+    inputSchema: {
+      operationId: z.string().describe('Operation ID'),
+      timeZone: z.string().describe('Time zone for timestamps').default('UTC')
+    },
+    annotations: { readOnlyHint: true, openWorldHint: true }
+  },
+  makeToolHandler(handleGetOperation)
+);
+
+server.registerTool(
+  'list_alerts',
+  {
+    description: `Get list of all alerts with advanced filtering options. Returns a reduced set of fields for each alert.
+
+**API-side filters:**
+- resolved: Filter by resolution status
+- timeInterval: Time interval filter
+
+**Advanced Filtering (MCP server-side):**
+- Use valueType/value to filter the result set after mapping. Supports all returned fields, including status, severity, type, entityType, entityId, entityName, dateCreated, resolved, acknowledged, etc.
+- Operators: !value (not), =value (exact match), >value/<value/>=value/<=value (comparison — works on numbers and dates YYYY-MM-DD), *value*/value*/*value (contains/starts with/ends with). Combine values with & (AND) and | (OR) inside a single value.
+- Multiple filters: combine with comma-separated valueType/value pairs
+- Examples:
+  - Find unresolved critical alerts: valueType="status,severity,resolved", value="OPEN,CRITICAL,false"
+  - Find alerts for a specific entity: valueType="entityId", value="<id>"
+  - Find alerts acknowledged by a user: valueType="acknowledgedBy", value="*admin*"
+- **Unsure of an exact field name or its value format?** Call this tool once with limit=1 to sample a real record before refining your filter.
+`,
+    inputSchema: {
+      resolved: z.string().describe('Filter by resolution status').optional(),
+      timeInterval: z.string().describe('Time interval filter').optional(),
+      valueType: z.string().describe('Comma-separated list of attribute names to filter on (e.g. "status,severity")').optional(),
+      value: z.string().describe('Comma-separated list of values corresponding to valueType').optional(),
+      limit: z.number().describe('Maximum number of results to return (applied after filtering). Omit to return all matching results.').optional(),
+      offset: z.number().describe('Number of results to skip before applying limit (for paging through results). Ignored if limit is not set.').default(0)
+    },
+    annotations: { readOnlyHint: true, openWorldHint: true }
+  },
+  makeToolHandler(handleListAlerts)
+);
+
+server.registerTool(
+  'get_alert',
+  {
+    description: 'Get full details for a single alert by ID. Use list_alerts with filters instead when looking at more than one alert.',
+    inputSchema: {
+      alertId: z.string().describe('Alert ID')
+    },
+    annotations: { readOnlyHint: true, openWorldHint: true }
+  },
+  makeToolHandler(handleGetAlert)
+);
+
+server.registerTool(
+  'list_users',
+  {
+    description: `Get all NDB users. Filtering is done using valueType and value fields, which are used to filter the response sent by the NDB API, for flexible filtering.
+
+    You can filter by any of the following attribute names available in the user object:
+    - username: user login, string
+    - email: user email, string
+    - isExternalAuth: true if user is authenticated on an external directory (Active Directory), boolean
+    - passwordExpired: true if password is expired, boolean
+
+    Operators: !value (not), =value (exact match), *value*/value*/*value (contains/starts with/ends with). Combine values with & (AND) and | (OR) inside a single value.
+
+    Examples:
+    - To filter by username: valueType = "username", value = "admin"
+    - To filter by isExternalAuth: valueType = "isExternalAuth", value = "true"
+    - To filter by username and passwordExpired: valueType = "username,passwordExpired", value = "admin,true"
+`,
+    inputSchema: {
+      valueType: z.string().describe('Comma-separated list of attribute names to filter on (e.g. "username", "username,isExternalAuth")').optional(),
+      value: z.string().describe('Comma-separated list of values corresponding to valueType (e.g. "admin", "admin,true")').optional(),
+      limit: z.number().describe('Maximum number of results to return (applied after filtering). Omit to return all matching results.').optional(),
+      offset: z.number().describe('Number of results to skip before applying limit (for paging through results). Ignored if limit is not set.').default(0)
+    },
+    annotations: { readOnlyHint: true, openWorldHint: true }
+  },
+  makeToolHandler(handleListUsers)
+);
+
+server.registerTool(
+  'get_user',
+  {
+    description: 'Get full details for a single NDB user by ID. Use list_users with filters instead when looking at more than one user, or get_current_user for the authenticated user\'s own account.',
+    inputSchema: {
+      userId: z.string().describe('User ID')
+    },
+    annotations: { readOnlyHint: true, openWorldHint: true }
+  },
+  makeToolHandler(handleGetUser)
+);
+
+server.registerTool(
+  'list_roles',
+  {
+    description: `List roles tool: calls /roles endpoint and returns an array of role objects.
+
+    **Returned Information:**
+    - id: string
+    - name: string
+    - description: string
+    - dateCreated: string
+    - dateModified: string
+    - createdBy: string
+    - systemRole: boolean
+    - internalRole: boolean
+    - privileges: string[]
+
+    **Use Case:**
+    - Retrieve all roles assigned to users in the system.
+    `,
+    inputSchema: {},
+    annotations: { readOnlyHint: true, openWorldHint: true }
+  },
+  makeToolHandler(handleListRoles)
+);
+
+server.registerTool(
+  'get_current_user',
+  {
+    description: `Get the current authenticated NDB user. Returns user details for the account associated with the current authentication context (API token or username/password).
+
+    **Returned fields:**
+    - id: User ID
+    - username: Login name
+    - email: Email address (if available)
+    - isExternalAuth: True if authenticated via external directory (e.g., Active Directory)
+    - passwordExpired: True if password is expired
+    - roles: Array of assigned roles (uuid), should be used with list_roles tools to get the role name
+
+    **Use Cases:**
+    - Identify the current user context for audit or troubleshooting
+    - Display user information in UI or logs
+    - Validate authentication and permissions
+    `,
+    inputSchema: {},
+    annotations: { readOnlyHint: true, openWorldHint: true }
+  },
+  makeToolHandler(handleGetCurrentUser)
+);
+
 /**
  * Handle tool calls by routing to appropriate handlers
  */
@@ -394,42 +770,6 @@ async function handleToolCall(name: string, args: ToolCallArgs): Promise<any> {
       return handleDeleteSnapshot(args);
     case 'replicate_snapshot':
       return handleReplicateSnapshot(args);
-
-    // Infrastructure
-    case 'list_clusters':
-      return handleListClusters(args);
-    case 'get_cluster':
-      return handleGetCluster(args);
-    case 'get_cluster_by_name':
-      return handleGetClusterByName(args);
-    case 'list_profiles':
-      return handleListProfiles(args);
-    case 'get_profile':
-      return handleGetProfile(args);  
-    case 'list_slas':
-      return handleListSlas(args);
-    case 'get_sla':
-      return handleGetSla(args);
-
-    // Operations and Monitoring
-    case 'list_operations':
-      return handleListOperations(args);
-    case 'get_operation':
-      return handleGetOperation(args);
-    case 'list_alerts':
-      return handleListAlerts(args);
-    case 'get_alert':
-      return handleGetAlert(args);
-
-    // User Management
-    case 'list_users':
-      return handleListUsers(args);
-    case 'get_user':
-      return handleGetUser(args);
-    case 'list_roles':
-      return handleListRoles(args);  
-    case 'get_current_user':
-      return handleGetCurrentUser();
 
     // Storage Consumption & Monitoring
     case 'get_storage_overview':
