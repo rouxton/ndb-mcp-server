@@ -694,6 +694,251 @@ server.registerTool(
   makeToolHandler(handleGetCurrentUser)
 );
 
+///////////////////////////////////
+// Storage Consumption & Monitoring (migrated to native Zod schemas)
+///////////////////////////////////
+server.registerTool(
+  'get_storage_overview',
+  {
+    description: `Get complete storage consumption overview across the entire NDB environment.
+
+    Returns aggregated storage metrics for:
+    - Time Machines (snapshots and log backups)
+    - Databases and Clones
+    - Consumption across Clusters and Object stores
+
+    **Use Cases:**
+    - Capacity planning and resource forecasting
+    - Identify storage consumption trends across the entire NDB
+    - Plan for storage expansion
+    - Monitor overall data protection footprint
+
+    **Response includes:**
+    - Total storage used and available
+    - Breakdown by entity type (Time Machines, Databases, Clones)
+    - Storage distribution across clusters and object stores
+    - Historical trend data for capacity planning
+
+    **API:** GET /storage/overview
+    `,
+    inputSchema: {},
+    annotations: { readOnlyHint: true, openWorldHint: true }
+  },
+  makeToolHandler(handleGetStorageOverview)
+);
+
+server.registerTool(
+  'get_tms_storage_overview',
+  {
+    description: `Get Time Machine storage consumption overview across clusters and object stores.
+
+    Provides storage metrics for all Time Machines grouped by cluster or top Time Machines by storage consumption.
+
+    **Parameters:**
+    - **viewType** (optional): View type for grouping - TOPTMS (top Time Machines) or CLUSTERS (default, group by cluster)
+
+    **Use Cases:**
+    - Compare storage consumption across different Time Machines
+    - Identify which Time Machines consume the most storage
+    - Plan SLA and backup policies based on storage consumption
+    - Monitor storage trends for each Time Machine
+
+    **Response includes:**
+    - Time Machine name and ID
+    - Total snapshots storage consumption
+    - Log backup storage consumption
+    - Storage distribution by cluster or by top consumers
+    - Associated databases count and their protection status
+
+    **API:** GET /storage/tms/overview
+    `,
+    inputSchema: {
+      viewType: z.enum(['TOPTMS', 'CLUSTERS']).describe('View type for grouping storage metrics - TOPTMS for top Time Machines, CLUSTERS (default) for cluster grouping').default('CLUSTERS')
+    },
+    annotations: { readOnlyHint: true, openWorldHint: true }
+  },
+  makeToolHandler(handleGetTimeMachineStorageOverview)
+);
+
+server.registerTool(
+  'get_tms_consumption',
+  {
+    description: `Get detailed Time Machine storage consumption breakdown for snapshots and log backups.
+
+    Shows storage usage by backup type and cluster/object store distribution.
+
+    **Parameters:**
+    - **timeMachineId** (required): The Time Machine ID (get from list_time_machines)
+
+    **Use Cases:**
+    - Analyze snapshot vs log backup storage usage
+    - Identify cost optimization opportunities
+    - Plan backup retention policies
+    - Monitor storage growth patterns
+
+    **Response includes:**
+    - Snapshot storage consumption and count
+    - Log backup storage consumption and count
+    - Storage distribution across clusters
+    - Object store usage (if configured)
+    - Retention and expiration details
+
+    **API:** GET /storage/tms/{timeMachineId}/consumption
+    `,
+    inputSchema: {
+      timeMachineId: z.string().describe('The ID of the Time Machine')
+    },
+    annotations: { readOnlyHint: true, openWorldHint: true }
+  },
+  makeToolHandler(handleGetTimeMachineConsumption)
+);
+
+server.registerTool(
+  'get_tms_storage_trend',
+  {
+    description: `Get historical and forecasted storage trend for a Time Machine on a specific cluster.
+
+    Provides trend analysis for capacity planning and growth forecasting.
+
+    **Parameters:**
+    - **timeMachineId** (required): The Time Machine ID
+    - **clusterId** (required): The cluster ID hosting the Time Machine
+    - **trendEntity** (optional): Metric type - SNAPSHOT (default) or LOG_BACKUP
+    - **limitDays** (optional): Number of days for historical data (default: 30, min: 15 for future forecasts)
+
+    **Use Cases:**
+    - Forecast storage capacity needs
+    - Identify rapid storage growth
+    - Plan storage expansion timeline
+    - Compare snapshot vs log backup growth rates
+
+    **Response includes:**
+    - Historical storage usage data points (30 days default)
+    - Future trend forecast (if limit >= 15 days)
+    - Growth rate and trajectory
+    - Projected storage needs
+    - Anomalies and spikes in consumption
+
+    **API:** GET /storage/tms/{tmId}/clusters/{clusterId}/trend
+    `,
+    inputSchema: {
+      timeMachineId: z.string().describe('The ID of the Time Machine'),
+      clusterId: z.string().describe('The ID of the cluster'),
+      trendEntity: z.enum(['SNAPSHOT', 'LOG_BACKUP']).describe('Entity type to trend (SNAPSHOT or LOG_BACKUP)').default('SNAPSHOT'),
+      limitDays: z.number().describe('Number of days for historical data (minimum 15 for future trends)').default(30)
+    },
+    annotations: { readOnlyHint: true, openWorldHint: true }
+  },
+  makeToolHandler(handleGetTimeMachineStorageTrend)
+);
+
+server.registerTool(
+  'get_cluster_storage_trend',
+  {
+    description: `Get historical and forecasted storage trend for all Time Machines on a cluster.
+
+    Provides cluster-wide storage trend analysis for capacity planning.
+
+    **Parameters:**
+    - **clusterId** (required): The cluster ID
+    - **limitDays** (optional): Number of days for historical data (default: 30, min: 15 for future forecasts)
+
+    **Use Cases:**
+    - Monitor cluster-wide storage consumption trends
+    - Plan storage expansion for entire cluster
+    - Identify which clusters have highest storage growth
+    - Forecast when cluster storage will be full
+
+    **Response includes:**
+    - Historical storage usage for all Time Machines on cluster
+    - Aggregated storage trend
+    - Future projection and growth rate
+    - Breakdown by Time Machine (optional)
+    - Peak and average consumption metrics
+
+    **API:** GET /storage/clusters/{clusterId}/trend
+    `,
+    inputSchema: {
+      clusterId: z.string().describe('The ID of the cluster'),
+      limitDays: z.number().describe('Number of days for historical data (minimum 15 for future trends)').default(30)
+    },
+    annotations: { readOnlyHint: true, openWorldHint: true }
+  },
+  makeToolHandler(handleGetClusterStorageTrend)
+);
+
+server.registerTool(
+  'get_source_storage_trend',
+  {
+    description: `Get historical and forecasted storage trend for a specific source (database).
+
+    Provides per-database storage growth analysis.
+
+    **Parameters:**
+    - **sourceId** (required): The source (database) ID
+    - **limitDays** (optional): Number of days for historical data (default: 30, min: 15 for future trends)
+
+    **Use Cases:**
+    - Monitor individual database storage growth
+    - Identify databases with rapid growth
+    - Plan backup strategies per database
+    - Chargeback analysis by database
+    - Identify candidates for archival or cleanup
+
+    **Response includes:**
+    - Historical storage usage (snapshots and log backups)
+    - Growth trend and rate
+    - Future capacity forecast
+    - Peak usage metrics
+    - Cleanup recommendations (if available)
+
+    **API:** GET /storage/sources/{sourceId}/trend
+    `,
+    inputSchema: {
+      sourceId: z.string().describe('The ID of the source (database)'),
+      limitDays: z.number().describe('Number of days for historical data (minimum 15 for future trends)').default(30)
+    },
+    annotations: { readOnlyHint: true, openWorldHint: true }
+  },
+  makeToolHandler(handleGetSourceStorageTrend)
+);
+
+server.registerTool(
+  'get_clone_storage_trend',
+  {
+    description: `Get historical and forecasted storage trend for a specific clone.
+
+    Provides clone-specific storage growth analysis for lifecycle management.
+
+    **Parameters:**
+    - **cloneId** (required): The clone ID
+    - **limitDays** (optional): Number of days for historical data (default: 30, min: 15 for future trends)
+
+    **Use Cases:**
+    - Track clone storage consumption over time
+    - Identify expired/unused clones consuming storage
+    - Plan clone refresh or deletion
+    - Monitor short-lived vs persistent clones
+    - Cost allocation for temporary test environments
+
+    **Response includes:**
+    - Clone storage usage history
+    - Current storage size
+    - Growth since clone creation
+    - Estimated lifecycle storage costs
+    - Recommendations for cleanup or refresh
+
+    **API:** GET /storage/clones/{cloneId}/trend
+    `,
+    inputSchema: {
+      cloneId: z.string().describe('The ID of the clone'),
+      limitDays: z.number().describe('Number of days for historical data (minimum 15 for future trends)').default(30)
+    },
+    annotations: { readOnlyHint: true, openWorldHint: true }
+  },
+  makeToolHandler(handleGetCloneStorageTrend)
+);
+
 /**
  * Handle tool calls by routing to appropriate handlers
  */
@@ -772,20 +1017,6 @@ async function handleToolCall(name: string, args: ToolCallArgs): Promise<any> {
       return handleReplicateSnapshot(args);
 
     // Storage Consumption & Monitoring
-    case 'get_storage_overview':
-      return handleGetStorageOverview(args);
-    case 'get_tms_storage_overview':
-      return handleGetTimeMachineStorageOverview(args);
-    case 'get_tms_consumption':
-      return handleGetTimeMachineConsumption(args);
-    case 'get_tms_storage_trend':
-      return handleGetTimeMachineStorageTrend(args);
-    case 'get_cluster_storage_trend':
-      return handleGetClusterStorageTrend(args);
-    case 'get_source_storage_trend':
-      return handleGetSourceStorageTrend(args);
-    case 'get_clone_storage_trend':
-      return handleGetCloneStorageTrend(args);
     case 'get_tms_health_summary':
       return handleGetTmsHealthSummary(args);
     case 'get_backup_health':
