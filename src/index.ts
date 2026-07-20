@@ -1542,6 +1542,207 @@ server.registerTool(
   makeToolHandler(handleDeleteDbserver)
 );
 
+///////////////////////////////////
+// Clone Management (migrated to native Zod schemas)
+///////////////////////////////////
+server.registerTool(
+  'list_clones',
+  {
+    description: `Get all database clones. Filtering is done using valueType and value fields, which are used to filter the response sent by the NDB API, for flexible filtering.
+    You can filter by any of the following attribute names available in the clone object:
+    - id: clone id, string
+    - name: name of the clone, string
+    - description: description of the clone, string
+    - ownerId: Id of the user who created the clone, string
+    - dateCreated: date when the clone was created
+    - dateModified: date when the clone was last modified
+    - databaseName: name of the source database, string
+    - type: type of the database engine (postgres_engine, oracle_engine, etc.)
+    - status: current status of the clone (e.g. "READY", etc.)
+    - dbserverLogicalClusterId: ID of the logical cluster the clone is running on
+    - timeMachineId: ID of the time machine associated with the clone
+    - parentTimeMachineId: ID of the parent time machine (the time machine the clone was created from)
+    - timeZone: time zone of the clone
+    - tags.<tagName>: filter on the value of a tag assigned to the clone
+
+    Note: engine/software version is not included in the clone object; use get_clone with detailed=true, or list_dbservers with properties.application_version, to check the version of the hosting dbserver.
+
+    Examples:
+    - To filter by clone type: valueType = "type", value = "postgres_database"
+    - To filter by type and owner: valueType = "type,ownerId", value = "postgres_database,12345"
+    - To filter by status not READY: valueType = "status", value = "!READY"
+    - To filter by creation date after June 1st, 2025: valueType = "dateCreated", value = ">2025-06-01"
+
+    Hints:
+    - You can combine any number of attributes in valueType and value to filter the results. Always try to use the most specific attributes first to reduce the result set.
+    - Operators: !value (not), =value (exact match), >value/<value/>=value/<=value (comparison — works on numbers, dotted versions, and dates YYYY-MM-DD), *value*/value*/*value (contains/starts with/ends with). Combine values with & (AND) and | (OR) inside a single value.
+    - **Unsure of an exact field name or its value format?** Call this tool once with limit=1 and a broad filter (e.g. type) to sample a real record before refining your filter.
+
+    `,
+    inputSchema: {
+      valueType: z.string().describe('Comma-separated list of attribute names to filter on (e.g. "type", "type,ownerId")').optional(),
+      value: z.string().describe('Comma-separated list of values corresponding to valueType (e.g. "postgres_database", "postgres_database,12345")').optional(),
+      limit: z.number().describe('Maximum number of results to return (applied after filtering). Omit to return all matching results.').optional(),
+      offset: z.number().describe('Number of results to skip before applying limit (for paging through results). Ignored if limit is not set.').default(0)
+    },
+    annotations: { readOnlyHint: true, openWorldHint: true }
+  },
+  makeToolHandler(handleListClones)
+);
+
+server.registerTool(
+  'get_clone',
+  {
+    description: 'Get full details for a single clone, identified by ID, name, or source database name. Use list_clones with filters instead when looking at more than one clone.',
+    inputSchema: {
+      cloneId: z.string().describe('Clone ID, name, or database name'),
+      valueType: z.enum(['id', 'name', 'database-name']).describe('Type of identifier').default('id'),
+      detailed: z.boolean().describe('Load entities with entire details').default(false)
+    },
+    annotations: { readOnlyHint: true, openWorldHint: true }
+  },
+  makeToolHandler(handleGetClone)
+);
+
+// create_clone is one of the 5 tools whose handler runs its own strict Zod validation
+// (validateAndCollectMissingParams / CreateCloneRequestSchema.safeParse) and returns a
+// structured {status:'validation_required'|'validation_error', ...} response instead of failing
+// outright — it also fetches engine-specific parameters dynamically from timeMachineId before
+// knowing what's required. Per the agreed hybrid rule, its wire-level schema stays fully
+// permissive (mirrors CreateCloneRequestSchema's field shapes for LLM guidance, enforces
+// nothing, including `timeMachineId`/`name` which tools.ts previously advertised as required but
+// never enforced) so McpServer never intercepts a partial/invalid call before the handler's own
+// diagnostic path runs.
+server.registerTool(
+  'create_clone',
+  {
+    description: `Create a database clone from a time machine, with options to create a new database server or use an existing one.
+
+    **Workflow:**
+    Call this tool immediately with the parameters already known (timeMachineId, name, createDbserver, and anything else from the request), rather than researching with list_dbservers/list_databases/list_profiles first — the tool discovers and suggests available servers, profiles, and configurations as part of its own response.
+    The tool then returns suggested servers/profiles for review; refine parameters based on user feedback, get explicit user approval of the final configuration, and only then set requiresUserValidation=false to execute.
+
+    **Key features:**
+    - Clone from a specific snapshot, or set latestSnapshot=true to skip picking a snapshotId and use the latest available.
+    - To clone onto an existing server (createDbserver=false), only authorized dbservers can be used — check with get_authorized_server, or grant access first with add_authorized_server.
+    - To clone onto a new server (createDbserver=true), provide the server's configuration.
+
+    **Cluster requirements:**
+    By default, a clone can only be created on the same cluster as its time machine. To target a different cluster: grant access with grant_time_machine_access, wait for the time machine to replicate to that cluster, then create the clone there. Use get_time_machine_access to check which clusters already have access.
+
+    **Minimal start parameters:** timeMachineId, name, createDbserver — everything else is suggested by the tool based on the environment.
+
+    **Parameter: requiresUserValidation**
+    - Default: true. While true, returns suggested parameters for review instead of cloning.
+    - Must be explicitly set to false, after the user has approved every parameter, to actually create the clone.
+
+    **When to use vs other tools:**
+    - Use this tool first for any database cloning — don't research with list_* tools beforehand.
+    - Use create_dbserver only for a database server without a database.
+  `,
+    inputSchema: {
+      name: z.string().optional(),
+      description: z.string().optional(),
+      createDbserver: z.boolean().optional(),
+      clustered: z.boolean().optional(),
+      nxClusterId: z.string().optional(),
+      dbserverId: z.string().optional(),
+      dbserverClusterId: z.string().optional(),
+      dbserverLogicalClusterId: z.string().optional(),
+      timeMachineId: z.string().optional(),
+      snapshotId: z.string().optional(),
+      latestSnapshot: z.boolean().optional(),
+      nodeCount: z.number().optional(),
+      nodes: z.array(z.object({
+        vmName: z.string().optional(),
+        computeProfileId: z.string().optional(),
+        networkProfileId: z.string().optional(),
+        newDbServerTimeZone: z.string().optional(),
+        nxClusterId: z.string().optional(),
+        dbserverId: z.string().optional(),
+        properties: z.array(z.object({
+          name: z.string().optional(),
+          value: z.union([z.string(), z.number(), z.boolean()]).optional()
+        })).optional()
+      })).optional(),
+      tags: z.array(z.object({
+        tagId: z.string().optional(),
+        value: z.string().optional()
+      })).optional(),
+      lcmConfig: z.object({
+        databaseLCMConfig: z.object({
+          expiryDetails: z.object({
+            expiryInDays: z.number().optional(),
+            expiryDateTimezone: z.string().optional()
+          }).optional(),
+          refreshDetails: z.object({
+            refreshInDays: z.number().optional(),
+            refreshTime: z.string().optional(),
+            refreshDateTimezone: z.string().optional()
+          }).optional()
+        }).optional()
+      }).optional(),
+      computeProfileId: z.string().optional(),
+      networkProfileId: z.string().optional(),
+      databaseParameterProfileId: z.string().optional(),
+      actionArguments: z.array(z.object({
+        name: z.string().optional(),
+        value: z.union([z.string(), z.number(), z.boolean()]).optional()
+      })).optional(),
+      requiresUserValidation: z.boolean().optional()
+    },
+    // readOnlyHint reflects the worst case: until requiresUserValidation is set to false, this tool only performs GET reads and returns suggestions.
+    annotations: { readOnlyHint: false, destructiveHint: false, idempotentHint: false, openWorldHint: true }
+  },
+  makeToolHandler(handleCreateClone)
+);
+
+server.registerTool(
+  'refresh_clone',
+  {
+    description: `Refresh a clone with latest data.
+    **Key Features:**
+    - Supports refreshing from a specific snapshot or the latest available snapshot (in that case, no needs to specify snapshotId)
+
+    `,
+    inputSchema: {
+      cloneId: z.string().describe('Clone ID'),
+      snapshotId: z.string().describe('Snapshot ID to refresh from').optional(),
+      latestSnapshot: z.boolean().describe('Use latest available snapshot').default(false)
+    },
+    annotations: { readOnlyHint: false, destructiveHint: true, idempotentHint: false, openWorldHint: true }
+  },
+  makeToolHandler(handleRefreshClone)
+);
+
+server.registerTool(
+  'delete_clone',
+  {
+    description: `Delete a clone
+
+    **Key Features:**
+    - Removes the clone and its associated resources (delete = true)
+    - Can optionally delete the underlying database server (remove = true)
+
+    **Instructions:**
+    - Provide the clone ID and specify whether to delete the database server.
+
+    **Parameter: requiresUserValidation**
+    - Default: true (requires explicit user validation)
+    - While true, returns the operation details for review instead of executing
+    - Must be explicitly set to false, after user confirmation, to actually delete the clone
+    `,
+    inputSchema: {
+      cloneId: z.string().describe('Clone ID'),
+      delete: z.boolean().describe('Delete the clone database').default(false),
+      remove: z.boolean().describe('Remove the database server VM').default(false),
+      requiresUserValidation: z.boolean().describe('When true (default), returns the operation details for review instead of executing. Must be explicitly set to false, after user confirmation, to actually delete the clone.').default(true)
+    },
+    annotations: { readOnlyHint: false, destructiveHint: true, idempotentHint: true, openWorldHint: true }
+  },
+  makeToolHandler(handleDeleteClone)
+);
+
 /**
  * Handle tool calls by routing to appropriate handlers
  */
@@ -1560,18 +1761,6 @@ async function handleToolCall(name: string, args: ToolCallArgs): Promise<any> {
       return handleUpdateDatabase(args);
     case 'remove_database':
       return handleRemoveDatabase(args);
-
-    // Clone Management
-    case 'list_clones':
-      return handleListClones(args);
-    case 'get_clone':
-      return handleGetClone(args);
-    case 'create_clone':
-      return handleCreateClone(args);
-    case 'refresh_clone':
-      return handleRefreshClone(args);
-    case 'delete_clone':
-      return handleDeleteClone(args);
 
     // Database Restore
     case 'restore_database':
