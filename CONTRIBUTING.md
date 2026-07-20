@@ -315,16 +315,17 @@ Please report security vulnerabilities privately to [security@yourproject.com] r
 ## 📋 Release Process
 
 ### Versioning
-We use [Semantic Versioning](https://semver.org/):
-- **MAJOR**: Breaking changes
-- **MINOR**: New features (backwards compatible)
-- **PATCH**: Bug fixes (backwards compatible)
+We use [Semantic Versioning](https://semver.org/), applied to what's exposed to
+MCP clients (tools, their parameters, and their behavior) rather than to internal code:
+- **MAJOR**: Breaking change to an exposed tool — a tool or parameter is renamed/removed, a parameter becomes required, a type changes, or an existing action's behavior changes in a way that breaks existing usage
+- **MINOR**: New tool, new optional parameter, or any backwards-compatible new functionality
+- **PATCH**: Bug fixes, internal refactors, or description/documentation clarifications with no functional impact
 
 ### Release Checklist
 1. Update version in package.json
-2. Update CHANGELOG.md
+2. Update CHANGELOG.md (add an entry under the new version, following [Keep a Changelog](https://keepachangelog.com/en/1.0.0/))
 3. Create release PR
-4. Tag release after merge
+4. Tag release after merge (`vX.Y.Z`)
 5. Update GitHub release notes
 6. Announce release
 

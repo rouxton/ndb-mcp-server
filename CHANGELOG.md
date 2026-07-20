@@ -7,8 +7,41 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+## [1.3.0] - 2026-07-20
+
+This release consolidates everything that shipped between the initial `1.0.0`
+release and now. These changes were made without a formal versioning process;
+this entry documents them retroactively so `1.3.0` becomes the first properly
+tracked baseline. Going forward, releases follow [Semantic Versioning](https://semver.org/)
+as described in [CONTRIBUTING.md](CONTRIBUTING.md#versioning).
+
 ### Added
-- Initial development planning
+- Token-based authentication, with a `configure` helper to generate tokens
+- `get_profile` tool
+- `update_dbserver` tool (mirrors `update_database`)
+- NDB 2.8 support: tag management tools (`create_tag`, `update_tag`, `delete_tag`, `list_tags`), storage monitoring tools, `replicate_snapshot`
+- Server-side advanced filtering on `list_*` tools, with documented comparator syntax
+- Optional `limit`/`offset` pagination on `list_databases`, `list_dbservers`, `list_clones`, `list_time_machines`, `list_snapshots`, `list_clusters`
+- MCP annotations (`readOnlyHint`, `destructiveHint`, `idempotentHint`, `openWorldHint`) on all tools
+- `requiresUserValidation` guard on deletion tools and `restore_database`
+
+### Changed
+- Upgraded `@modelcontextprotocol/sdk` from `0.4.0` to `1.29.0`
+- Reduced token overhead in tool responses (trimmed tag verbosity, removed dead code)
+- Normalized tool descriptions; renamed `get_database`'s load-metrics parameter
+- Clarified `delete`/`remove` semantics on `delete_dbserver`/`remove_database`
+- Deduplicated tags/properties mapping logic internally
+
+### Fixed
+- `list_dbservers` dropping all clones when `loadClones=true`
+- Advanced filter comparators across `list_*` tools
+- `list_tags` id/name filtering (moved client-side, was broken server-side)
+- `create_dbserver` using the wrong `/profiles/{id}` endpoint (caused API 500s)
+- Zod `.default().optional()` anti-pattern on 8 fields
+- Removed an obsolete input-file call and a superfluous `list_slas` call from the provisioning flow
+
+### Security
+- Fixed `axios` vulnerabilities flagged by `npm audit`
 
 ## [1.0.0] - 2024-12-21
 
@@ -75,6 +108,7 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## Version History Summary
 
+- **v1.3.0**: First formally tracked release — consolidates NDB 2.8 support, tagging, pagination, and semantics fixes accumulated since v1.0.0
 - **v1.0.0**: Initial public release with complete functionality
 - **v0.1.0**: Project initialization
 
@@ -85,7 +119,7 @@ This is the first functional release. Follow the installation guide in the READM
 
 ## Breaking Changes
 
-None in this initial release.
+None tracked before v1.3.0 (versioning was informal at that point). From v1.3.0 onward, breaking changes to exposed tools/parameters are called out per release — see [CONTRIBUTING.md](CONTRIBUTING.md#versioning).
 
 ## Migration Notes
 
