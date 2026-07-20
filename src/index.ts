@@ -939,6 +939,289 @@ server.registerTool(
   makeToolHandler(handleGetCloneStorageTrend)
 );
 
+///////////////////////////////////
+// Time Machine Management (migrated to native Zod schemas)
+///////////////////////////////////
+server.registerTool(
+  'list_time_machines',
+  {
+    description: `Get list of all time machines. Returns a summarized list of time machines with key fields only.
+
+**Returned fields:**
+- id, name, description, databaseId, logDriveId, type, status, slaId, scheduleId, ownerId, dateCreated, dateModified, properties (array of {ref_id, name, value, secure, description}), zeroSla, slaSet, continuousRecoveryEnabled, snapshotableState
+
+**Advanced Filtering:**
+- Operators: !value (not), =value (exact match), >value/<value/>=value/<=value (comparison — works on numbers, dotted versions, and dates YYYY-MM-DD), *value*/value*/*value (contains/starts with/ends with). Combine values with & (AND) and | (OR) inside a single value.
+- Multiple filters: combine with comma-separated valueType/value pairs (e.g. valueType="status,type", value="READY,CONTINUOUS")
+- You can filter on the number of elements in an array property by using the property name (e.g. valueType="properties", value=">1" for time machines with more than one property)
+- properties.<name> looks up a property by its exact name (case-insensitive) and filters on its value — it is not a wildcard search over property names. Common property name in this environment: CLONE_COUNT. If unsure which property names exist, sample first (see below).
+- tags.<tagName>: filter on the value of a tag assigned to the time machine
+- Examples:
+  - Find all time machines in READY status: valueType="status", value="READY"
+  - Find time machines with more than one property: valueType="properties", value=">1"
+  - Find time machines with more than one clone: valueType="properties.CLONE_COUNT", value=">1"
+  - Find time machines not in CONTINUOUS type: valueType="type", value="!CONTINUOUS"
+  - Find time machines created after 2024-01-01: valueType="dateCreated", value=">2024-01-01"
+- **Unsure of an exact property name or its value format?** Call this tool once with limit=1 to sample a real record's properties array before refining your filter.
+
+**Performance Note:** Always use specific filters to reduce result set size in large environments.
+`,
+    inputSchema: {
+      valueType: z.string().describe('Comma-separated list of attribute names to filter on (e.g. "status", "type", "properties.name")').optional(),
+      value: z.string().describe('Comma-separated list of values corresponding to valueType. Use operators: !value (not), >value/<value (comparison), *value* (contains).').optional(),
+      limit: z.number().describe('Maximum number of results to return (applied after filtering). Omit to return all matching results.').optional(),
+      offset: z.number().describe('Number of results to skip before applying limit (for paging through results). Ignored if limit is not set.').default(0)
+    },
+    annotations: { readOnlyHint: true, openWorldHint: true }
+  },
+  makeToolHandler(handleListTimeMachines)
+);
+
+server.registerTool(
+  'get_time_machine',
+  {
+    description: 'Get full details for a single time machine, identified by ID or name. Use list_time_machines with filters instead when looking at more than one.',
+    inputSchema: {
+      timeMachineId: z.string().describe('Time machine ID or name'),
+      valueType: z.enum(['id', 'name']).describe('Type of identifier').default('id'),
+      detailed: z.boolean().describe('Load entities with entire details').default(false)
+    },
+    annotations: { readOnlyHint: true, openWorldHint: true }
+  },
+  makeToolHandler(handleGetTimeMachine)
+);
+
+server.registerTool(
+  'get_time_machine_capability',
+  {
+    description: 'Get the recovery capability window of a time machine: the range of points in time (and, optionally, health information) a database can currently be restored to. Use before calling restore_database to confirm a target timestamp is reachable.',
+    inputSchema: {
+      timeMachineId: z.string().describe('Time machine ID'),
+      timeZone: z.string().describe('Time zone for timestamps').default('UTC'),
+      loadHealth: z.boolean().describe('Include health information').default(false)
+    },
+    annotations: { readOnlyHint: true, openWorldHint: true }
+  },
+  makeToolHandler(handleGetTimeMachineCapability)
+);
+
+server.registerTool(
+  'pause_time_machine',
+  {
+    description: 'Pause a time machine. When paused, no new snapshots nor log catchup will be taken until it is resumed.',
+    inputSchema: {
+      timeMachineId: z.string().describe('Time machine ID'),
+      forced: z.boolean().describe('Force pause operation').default(false),
+      reason: z.string().describe('Reason for pausing').optional()
+    },
+    annotations: { readOnlyHint: false, destructiveHint: false, idempotentHint: true, openWorldHint: true }
+  },
+  makeToolHandler(handlePauseTimeMachine)
+);
+
+server.registerTool(
+  'resume_time_machine',
+  {
+    description: 'Resume a paused time machine. When resumed, snapshots and log catchup will continue as per the defined schedule and SLA.',
+    inputSchema: {
+      timeMachineId: z.string().describe('Time machine ID'),
+      resetCapability: z.boolean().describe('Reset capability after resume').default(false)
+    },
+    annotations: { readOnlyHint: false, destructiveHint: false, idempotentHint: true, openWorldHint: true }
+  },
+  makeToolHandler(handleResumeTimeMachine)
+);
+
+// update_time_machine is one of the 5 tools whose handler runs its own strict Zod validation
+// (UpdateTimeMachineRequestSchema.safeParse) and returns a structured {status:'validation_error',
+// errors} response instead of failing outright. Per the agreed hybrid rule, its wire-level schema
+// stays fully permissive so McpServer never rejects a partial/invalid call before the handler's
+// own diagnostic path runs. Field shapes mirror UpdateTimeMachineRequestSchema (schemas.ts) for
+// good LLM guidance, but nothing here is required or format-enforced.
+server.registerTool(
+  'update_time_machine',
+  {
+    description: `Update a Time Machine's name, description, SLA, schedule, or tags. Supports resetting specific fields to their default values.
+
+    **Instructions**
+    - Provide the timeMachineId of the Time Machine to update.
+    - You can change any of these four fields: name, description, SLA, schedule, or tags.
+    - To change a field (except tags), set the corresponding reset<FieldName> parameter to true (e.g., resetName, resetDescription)
+    - Changing SLA will trigger an operation, changing other settings will be done immediately.
+    - Changing SLA will remove all previous snapshots, so be careful when modifying this field, and warn the user about potential data loss.
+
+    `,
+    inputSchema: {
+      timemachine_id: z.string().describe('The ID of the Time Machine to update').optional(),
+      name: z.string().describe('New name for the Time Machine').optional(),
+      description: z.string().describe('New description for the Time Machine').optional(),
+      slaId: z.string().describe('New SLA ID. Changing SLA triggers an operation and removes all previous snapshots.').optional(),
+      schedule: z.object({
+        snapshotTimeOfDay: z.object({ hours: z.number().optional(), minutes: z.number().optional(), seconds: z.number().optional() }).optional(),
+        continuousSchedule: z.object({ enabled: z.boolean().optional(), logBackupInterval: z.number().optional(), snapshotsPerDay: z.number().optional() }).optional(),
+        weeklySchedule: z.object({ enabled: z.boolean().optional(), dayOfWeek: z.string().optional() }).optional(),
+        monthlySchedule: z.object({ enabled: z.boolean().optional(), dayOfMonth: z.number().optional() }).optional(),
+        quartelySchedule: z.object({ enabled: z.boolean().optional(), startMonth: z.string().optional(), dayOfMonth: z.number().optional() }).optional(),
+        yearlySchedule: z.object({ enabled: z.boolean().optional(), month: z.string().optional(), dayOfMonth: z.number().optional() }).optional()
+      }).describe('New backup schedule').optional(),
+      tags: z.array(z.object({ tagId: z.string().optional(), value: z.string().optional() })).describe('New tags').optional(),
+      scheduleId: z.string().optional(),
+      resetName: z.boolean().describe('Reset name to its default value').optional(),
+      resetDescription: z.boolean().describe('Reset description to its default value').optional(),
+      resetSla: z.boolean().describe('Reset SLA to its default value').optional(),
+      resetSchedule: z.boolean().describe('Reset schedule to its default value').optional()
+    },
+    annotations: { readOnlyHint: false, destructiveHint: true, idempotentHint: true, openWorldHint: true }
+  },
+  makeToolHandler(handleUpdateTimeMachine)
+);
+
+server.registerTool(
+  'add_authorized_server',
+  {
+    description: `Add authorized database servers to a Time Machine. This allows the servers to be used for hosting clones created by the Time Machine.
+
+    **Requirements:**
+    - The database servers must be of the same type as the Time Machine's database (e.g., PostgreSQL, Oracle).
+    - The database engine version on the servers must be compatible with the Time Machine's database version.
+    - The database servers must be on the same Nutanix cluster as the Time Machine, unless the Time Machine has been granted access to another cluster.
+    - The database servers must be in READY status.
+    - The database servers must not already be authorized for the Time Machine.
+
+    **Parameters:**
+    - **timeMachineId**: The ID of the Time Machine.
+    - **dbserverIds**: An array of database server IDs to authorize.
+
+    **Example:**
+    {
+      "timeMachineId": "123e4567-e89b-12d3-a456-426614174000",
+      "dbserverIds": ["ac1b1206-7e02-4bc0-b93d-8939d3ae4f8d", "6c171206-ae92-4b1a-113d-a1b9d3ae4123"]
+    }
+    `,
+    inputSchema: {
+      timeMachineId: z.string().describe('The ID of the Time Machine.'),
+      dbserverIds: z.array(z.string()).min(1).describe('An array of database server IDs to authorize.')
+    },
+    // idempotentHint unconfirmed: behavior of a second call with the same dbserverIds was not verified against a live NDB instance.
+    annotations: { readOnlyHint: false, destructiveHint: false, idempotentHint: true, openWorldHint: true }
+  },
+  makeToolHandler(handleAddAuthorizedServer)
+);
+
+server.registerTool(
+  'get_authorized_server',
+  {
+    description: `Retrieve a list of all database servers currently authorized for a given Time Machine. These servers can be used to host clones created by the Time Machine.
+
+    **Parameters:**
+    - **timeMachineId**: The ID of the Time Machine.
+    - **usable**: Whether to include only usable servers (default: false).
+
+    **Example:**
+    {
+      "timeMachineId": "123e4567-e89b-12d3-a456-426614174000",
+      "usable": true
+    }
+    `,
+    inputSchema: {
+      timeMachineId: z.string().describe('The ID of the Time Machine.'),
+      usable: z.boolean().describe('Whether to include only usable servers (default: false).').default(false)
+    },
+    annotations: { readOnlyHint: true, openWorldHint: true }
+  },
+  makeToolHandler(handleGetAuthorizedServer)
+);
+
+server.registerTool(
+  'get_time_machine_access',
+  {
+    description: 'List all Nutanix clusters that have access to a specific Time Machine, alongside their SLA policies.',
+    inputSchema: {
+      timeMachineId: z.string().describe('The ID of the Time Machine.')
+    },
+    annotations: { readOnlyHint: true, openWorldHint: true }
+  },
+  makeToolHandler(handleGetTimeMachineAccess)
+);
+
+server.registerTool(
+  'grant_time_machine_access',
+  {
+    description: `
+    Grant access to a time machine to another Nutanix cluster, using a specified SLA policy for that cluster. That SLA can't be higher than the SLA of the source time machine.
+    For instance, if the source time machine has a Bronze SLA, you can't use Silver or Gold for the target cluster.
+    If slaId is not provided, suggest using the same SLA as the source time machine.
+    `,
+    inputSchema: {
+      timeMachineId: z.string().describe('The ID of the Time Machine.'),
+      nxClusterId: z.string().describe('The ID of the target Nutanix cluster.'),
+      slaId: z.string().describe('SLA policy ID for the target cluster. If not provided, the same SLA as the source will be used.')
+    },
+    // idempotentHint unconfirmed: behavior of a second call granting the same cluster access was not verified against a live NDB instance.
+    annotations: { readOnlyHint: false, destructiveHint: false, idempotentHint: true, openWorldHint: true }
+  },
+  makeToolHandler(handleGrantTimeMachineAccess)
+);
+
+server.registerTool(
+  'get_tms_health_summary',
+  {
+    description: `Get an overview of the Data Protection status across all Time Machines.
+
+    Retrieves a summary of protected and unprotected databases managed by NDB. This includes details on how many protected databases are in a critical state due to failed scheduled backups.
+
+    **Use Cases:**
+    - Monitor overall data protection status
+    - Identify protected vs unprotected databases
+    - Identify critical Time Machines with failed backups
+    - Dashboard reporting of backup health
+
+    **Response includes:**
+    - Total number of protected databases
+    - Total number of unprotected databases
+    - Count of databases in critical state (failed scheduled backups)
+    - Overall protection status summary
+
+    **API:** GET /tms/health/summary
+    `,
+    inputSchema: {},
+    annotations: { readOnlyHint: true, openWorldHint: true }
+  },
+  makeToolHandler(handleGetTmsHealthSummary)
+);
+
+server.registerTool(
+  'get_backup_health',
+  {
+    description: `Get synthetic backup health information for a specific Time Machine across all clusters.
+
+    Provides a comprehensive view of the backup health status for a Time Machine, including health metrics for each cluster where the Time Machine is available.
+
+    **Parameters:**
+    - **timeMachineId** (required): The ID of the Time Machine to check backup health for
+
+    **Use Cases:**
+    - Monitor backup health for a specific Time Machine
+    - Check backup status across clusters for a Time Machine
+    - Identify Time Machines with backup issues per cluster
+    - Verify data protection status before critical operations
+
+    **Response includes:**
+    - Overall Time Machine backup health status
+    - Per-cluster backup health information
+    - Last backup timestamp and status for each cluster
+    - Any health alerts or warnings
+
+    **API:** GET /tms/{timeMachineId}/backup-health
+    `,
+    inputSchema: {
+      timeMachineId: z.string().describe('The ID of the Time Machine to get backup health information for')
+    },
+    annotations: { readOnlyHint: true, openWorldHint: true }
+  },
+  makeToolHandler(handleGetBackupHealth)
+);
+
 /**
  * Handle tool calls by routing to appropriate handlers
  */
@@ -984,26 +1267,6 @@ async function handleToolCall(name: string, args: ToolCallArgs): Promise<any> {
     case 'delete_clone':
       return handleDeleteClone(args);
 
-    // Time Machine Management
-    case 'list_time_machines':
-      return handleListTimeMachines(args);
-    case 'get_time_machine':
-      return handleGetTimeMachine(args);
-    case 'get_time_machine_capability':
-      return handleGetTimeMachineCapability(args);
-    case 'pause_time_machine':
-      return handlePauseTimeMachine(args);
-    case 'resume_time_machine':
-      return handleResumeTimeMachine(args);
-    case 'add_authorized_server':
-      return handleAddAuthorizedServer(args);
-    case 'get_authorized_server':
-      return handleGetAuthorizedServer(args);
-    case 'get_time_machine_access':
-      return handleGetTimeMachineAccess(args);
-    case 'grant_time_machine_access':
-      return handleGrantTimeMachineAccess(args);
-
     // Snapshot Management
     case 'list_snapshots':
       return handleListSnapshots(args);
@@ -1016,19 +1279,11 @@ async function handleToolCall(name: string, args: ToolCallArgs): Promise<any> {
     case 'replicate_snapshot':
       return handleReplicateSnapshot(args);
 
-    // Storage Consumption & Monitoring
-    case 'get_tms_health_summary':
-      return handleGetTmsHealthSummary(args);
-    case 'get_backup_health':
-      return handleGetBackupHealth(args);
-
     // Database Restore
     case 'restore_database':
       return handleRestoreDatabase(args);
-    case 'update_time_machine':
-      return handleUpdateTimeMachine(args);
 
-    
+
     default:
       throw new McpError(ErrorCode.MethodNotFound, `Unknown tool: ${name}`);
   }
