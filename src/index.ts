@@ -1222,6 +1222,93 @@ server.registerTool(
   makeToolHandler(handleGetBackupHealth)
 );
 
+///////////////////////////////////
+// Snapshot Management (migrated to native Zod schemas)
+///////////////////////////////////
+server.registerTool(
+  'list_snapshots',
+  {
+    description: `Get a list of snapshots, optionally filtered by database, time machine, type, or status. Use get_snapshot for full details on a single snapshot.
+
+    **Filtering:** valueType/value accepts a comma-separated list of fields, mixing two kinds of filters transparently — you don't need to pick one:
+    - **Native API filters** (sent to NDB directly, kebab-case): type, status, protection-domain-id, database-node, snapshot-id, time-machine, latest
+    - **Local filters** (applied after fetching, camelCase, support the full operator set): id, name, description, ownerId, dateCreated, dateModified, queryCount, snapshotId, snapshotUuid, protectionDomainId, timeMachineId, databaseNodeId, appInfoVersion, snapshotTimeStamp, snapshotSize, fromTimeStamp, toTimeStamp, tags.<tagName>
+    - Operators (local filters only): !value (not), =value (exact match), >value/<value/>=value/<=value (comparison — works on numbers and dates YYYY-MM-DD), *value*/value*/*value (contains/starts with/ends with). Combine values with & (AND) and | (OR) inside a single value.
+    - Example: snapshots created after a date, in a given time machine: valueType="time-machine,dateCreated", value="<timeMachineId>,>2025-06-01"
+    - **Unsure of an exact field name or its value format?** Call this tool once with limit=1 to sample a real record before refining your filter.
+    `,
+    inputSchema: {
+      valueType: z.string().describe('Comma-separated list of attribute names to filter on. See tool description for the full list of native and local filter keys (e.g. "status", "time-machine,dateCreated").').optional(),
+      value: z.string().describe('Comma-separated list of values corresponding to valueType. Local filters support operators: !value, =value, >value/<value/>=value/<=value, *value*.').optional(),
+      databaseIds: z.string().describe('Comma-separated database IDs').optional(),
+      limit: z.number().describe('Maximum number of results to return (applied after filtering). Omit to return all matching results.').optional(),
+      offset: z.number().describe('Number of results to skip before applying limit (for paging through results). Ignored if limit is not set.').default(0)
+    },
+    annotations: { readOnlyHint: true, openWorldHint: true }
+  },
+  makeToolHandler(handleListSnapshots)
+);
+
+server.registerTool(
+  'get_snapshot',
+  {
+    description: 'Get full details for a single snapshot by ID. Use list_snapshots with filters instead when looking at more than one.',
+    inputSchema: {
+      snapshotId: z.string().describe('Snapshot ID'),
+      timeZone: z.string().describe('Time zone for timestamps').default('UTC')
+    },
+    annotations: { readOnlyHint: true, openWorldHint: true }
+  },
+  makeToolHandler(handleGetSnapshot)
+);
+
+server.registerTool(
+  'take_snapshot',
+  {
+    description: 'Trigger an on-demand snapshot of a time machine outside its regular schedule. Each call creates a new, independent snapshot — repeated calls are not idempotent.',
+    inputSchema: {
+      timeMachineId: z.string().describe('Time machine ID'),
+      name: z.string().describe('Snapshot name').optional(),
+      expireInDays: z.number().describe('Snapshot expiry in days').optional()
+    },
+    annotations: { readOnlyHint: false, destructiveHint: false, idempotentHint: false, openWorldHint: true }
+  },
+  makeToolHandler(handleTakeSnapshot)
+);
+
+server.registerTool(
+  'delete_snapshot',
+  {
+    description: `Delete a snapshot.
+
+    **Parameter: requiresUserValidation**
+    - Default: true (requires explicit user validation)
+    - While true, returns the operation details for review instead of executing
+    - Must be explicitly set to false, after user confirmation, to actually delete the snapshot`,
+    inputSchema: {
+      snapshotId: z.string().describe('Snapshot ID'),
+      requiresUserValidation: z.boolean().describe('When true (default), returns the operation details for review instead of executing. Must be explicitly set to false, after user confirmation, to actually delete the snapshot.').default(true)
+    },
+    annotations: { readOnlyHint: false, destructiveHint: true, idempotentHint: true, openWorldHint: true }
+  },
+  makeToolHandler(handleDeleteSnapshot)
+);
+
+server.registerTool(
+  'replicate_snapshot',
+  {
+    description: 'Replicate a snapshot to one or more Nutanix clusters for distributed data protection and disaster recovery',
+    inputSchema: {
+      timeMachineId: z.string().describe('Time Machine ID containing the snapshot'),
+      snapshotId: z.string().describe('Snapshot ID to replicate'),
+      nxClusterIds: z.array(z.string()).describe('Array of Nutanix cluster IDs where snapshot should be replicated')
+    },
+    // idempotentHint unconfirmed: behavior of a second call replicating the same snapshot was not verified against a live NDB instance.
+    annotations: { readOnlyHint: false, destructiveHint: false, idempotentHint: false, openWorldHint: true }
+  },
+  makeToolHandler(handleReplicateSnapshot)
+);
+
 /**
  * Handle tool calls by routing to appropriate handlers
  */
@@ -1266,18 +1353,6 @@ async function handleToolCall(name: string, args: ToolCallArgs): Promise<any> {
       return handleRefreshClone(args);
     case 'delete_clone':
       return handleDeleteClone(args);
-
-    // Snapshot Management
-    case 'list_snapshots':
-      return handleListSnapshots(args);
-    case 'get_snapshot':
-      return handleGetSnapshot(args);
-    case 'take_snapshot':
-      return handleTakeSnapshot(args);
-    case 'delete_snapshot':
-      return handleDeleteSnapshot(args);
-    case 'replicate_snapshot':
-      return handleReplicateSnapshot(args);
 
     // Database Restore
     case 'restore_database':
