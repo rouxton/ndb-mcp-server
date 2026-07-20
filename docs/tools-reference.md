@@ -235,6 +235,20 @@ Create a new database server VM on cluster 'prod-cluster' from software profile 
 Create a dbserver from time machine 'sales-prod-tm' using the latest snapshot
 ```
 
+### `update_dbserver`
+Update database server description or tags. Full replacement, not a merge: `tags`, when provided, replaces the existing tag list entirely — include every tag that should remain assigned, not just the ones being added or changed.
+
+**Parameters:**
+- `dbserverId` (required): Database server ID
+- `description` (optional): New database server description
+- `tags` (optional): Array of tag objects (`tagId`, `value`) — replaces the existing tag list entirely
+
+**Example Usage:**
+```
+Update the description of database server 'sales-prod-01'
+Set environment and owner tags on database server abc123
+```
+
 ### `delete_dbserver`
 Deregister (and optionally delete) a database server from NDB.
 

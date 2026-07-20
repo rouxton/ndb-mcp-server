@@ -175,6 +175,8 @@ async function handleToolCall(name: string, args: ToolCallArgs): Promise<any> {
       return handleCreateDbserver(args);
     case 'register_dbserver':
       return handleRegisterDbserver(args);
+    case 'update_dbserver':
+      return handleUpdateDbserver(args);
     case 'delete_dbserver':
       return handleDeleteDbserver(args);
 
@@ -928,6 +930,14 @@ async function handleRegisterDbserver(args: any) {
     actionArguments: args.actionArguments || []
   };
   return await ndbClient.post('/dbservers/register', data);
+}
+
+async function handleUpdateDbserver(args: any) {
+  const data: any = {
+    description: args.description,
+    tags: args.tags
+  };
+  return await ndbClient.put(`/dbservers/${args.dbserverId}`, data);
 }
 
 async function handleDeleteDbserver(args: any) {

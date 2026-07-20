@@ -606,6 +606,63 @@ inputSchema: {
     }
   },
   {
+    name: 'update_dbserver',
+    annotations: { readOnlyHint: false, destructiveHint: true, idempotentHint: true, openWorldHint: true },
+    description: `Update database server description or tags with precise control over which fields are updated.
+
+    **Key Features:**
+    - Update database server description and/or tags
+
+    **Parameters:**
+    - **dbserverId** (required): Database server ID
+    - **description** (optional): New database server description
+    - **tags** (optional): Array of tags with tagId and value properties
+
+    **Returned Fields:**
+    - Full updated database server object with all properties
+
+    **Use Cases:**
+    - Update database server description to reflect current purpose
+    - Add or modify tags for better organization
+
+    **Important Notes:**
+    - Tags array replaces the existing tag list entirely (full PUT, no merge) — include every tag that should remain assigned, not just the ones being added or changed
+    - Tags must exist in NDB before they can be assigned to database servers
+    `,
+    inputSchema: {
+      type: 'object',
+      properties: {
+        dbserverId: {
+          type: 'string',
+          description: 'Database server ID'
+        },
+        description: {
+          type: 'string',
+          description: 'New database server description'
+        },
+        tags: {
+          type: 'array',
+          description: 'Database server tags — replaces the existing tag list entirely',
+          items: {
+            type: 'object',
+            properties: {
+              tagId: {
+                type: 'string',
+                description: 'Tag ID'
+              },
+              value: {
+                type: 'string',
+                description: 'Tag value'
+              }
+            },
+            required: ['tagId', 'value']
+          }
+        }
+      },
+      required: ['dbserverId']
+    }
+  },
+  {
     name: 'delete_dbserver',
     annotations: { readOnlyHint: false, destructiveHint: true, idempotentHint: true, openWorldHint: true },
     description: `Deregister a database server from NDB, either by unregistering it (metadata only, VM untouched) or by physically deleting the VM and its storage. delete and remove are mutually exclusive.
