@@ -2954,11 +2954,6 @@ async function handleUpdateTimeMachine(args: any) {
 async function handleAddAuthorizedServer(args: any) {
   const { timeMachineId, dbserverIds } = args;
 
-  // Validate input
-  if (!timeMachineId || !Array.isArray(dbserverIds) || dbserverIds.length === 0) {
-    throw new McpError(ErrorCode.InvalidParams, 'Invalid input: timeMachineId and dbserverIds are required.');
-  }
-
   // Make the API call to add authorized servers
   return await ndbClient.post(`/tms/${timeMachineId}/dbservers`, dbserverIds);
 }
@@ -2966,11 +2961,6 @@ async function handleAddAuthorizedServer(args: any) {
 // Get Authorized Server for Time Machine
 async function handleGetAuthorizedServer(args: any) {
   const { timeMachineId, usable = false } = args;
-
-  // Validate input
-  if (!timeMachineId) {
-    throw new McpError(ErrorCode.InvalidParams, 'Invalid input: timeMachineId is required.');
-  }
 
   // Make the API call to retrieve authorized servers
   return await ndbClient.get(`/tms/${timeMachineId}/candidate-dbservers`, {
@@ -2983,22 +2973,12 @@ async function handleGetAuthorizedServer(args: any) {
 async function handleGetTimeMachineAccess(args: any) {
   const { timeMachineId } = args;
 
-  // Validate input
-  if (!timeMachineId) {
-    throw new McpError(ErrorCode.InvalidParams, 'Invalid input: timeMachineId is required.');
-  }
-
   // Make the API call to retrieve cluster access
   return await ndbClient.get(`/tms/${timeMachineId}/clusters`);
 }
 
 async function handleGrantTimeMachineAccess(args: any) {
   const { timeMachineId, nxClusterId, slaId } = args;
-
-  // Validate input
-  if (!timeMachineId || !nxClusterId || !slaId) {
-    throw new McpError(ErrorCode.InvalidParams, 'Invalid input: timeMachineId, nxClusterId, and slaId are required.');
-  }
 
   // Prepare the request data
   const data = {
@@ -3169,9 +3149,6 @@ async function handleGetCluster(args: any) {
 }
 
 async function handleGetClusterByName(args: any) {
-  if (!args.clusterName) {
-    throw new McpError(ErrorCode.InvalidParams, 'clusterName is required');
-  }
   return await ndbClient.get(`/clusters/name/${encodeURIComponent(args.clusterName)}`);
 }
 
