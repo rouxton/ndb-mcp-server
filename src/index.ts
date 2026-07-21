@@ -1493,6 +1493,48 @@ server.registerTool(
 );
 
 server.registerTool(
+  'update_dbserver_credentials',
+  {
+    description: `Update the OS-level access credentials (password and/or SSH keys) NDB uses to connect to a database server VM.
+
+    **Key Features:**
+    - Rotate the VM username/password NDB uses for agent operations
+    - Rotate the SSH key pair NDB uses for agent operations
+    - Any combination of fields can be provided; only the fields you send are updated
+
+    **Parameters:**
+    - **dbserverId** (required): Database server ID
+    - **username** (optional): New OS username
+    - **password** (optional): New OS password
+    - **sshPrivateKey** (optional): New SSH private key
+    - **sshPublicKey** (optional): New SSH public key
+
+    **Returned Fields:**
+    - This is an asynchronous NDB operation — use get_operation with the returned operationId to track completion
+
+    **Important Notes:**
+    - Wrong or stale credentials can lock NDB out of managing this database server going forward — double-check the new values before applying
+    - This call returns an NDB operation, not the updated dbserver object
+
+    **Parameter: requiresUserValidation**
+    - Default: true (requires explicit user validation)
+    - While true, returns the operation details for review instead of executing (secrets are not echoed back)
+    - Must be explicitly set to false, after user confirmation, to actually update the credentials
+    `,
+    inputSchema: {
+      dbserverId: z.string().describe('Database server ID'),
+      username: z.string().describe('New OS username for VM access').optional(),
+      password: z.string().describe('New OS password for VM access').optional(),
+      sshPrivateKey: z.string().describe('New SSH private key for VM access').optional(),
+      sshPublicKey: z.string().describe('New SSH public key for VM access').optional(),
+      requiresUserValidation: z.boolean().describe('When true (default), returns the operation details for review instead of executing. Must be explicitly set to false, after user confirmation, to actually update the credentials.').default(true)
+    },
+    annotations: { readOnlyHint: false, destructiveHint: true, idempotentHint: true, openWorldHint: true }
+  },
+  makeToolHandler(handleUpdateDbserverCredentials)
+);
+
+server.registerTool(
   'delete_dbserver',
   {
     description: `Deregister a database server from NDB, either by unregistering it (metadata only, VM untouched) or by physically deleting the VM and its storage. delete and remove are mutually exclusive.
@@ -2777,6 +2819,31 @@ async function handleUpdateDbserver(args: any) {
     tags: args.tags
   };
   return await ndbClient.put(`/dbservers/${args.dbserverId}`, data);
+}
+
+async function handleUpdateDbserverCredentials(args: any) {
+  if (args.requiresUserValidation !== false) {
+    return {
+      status: 'user_validation_required',
+      message: 'This changes the credentials NDB uses to access this database server. Review the details below and resubmit with requiresUserValidation=false to proceed.',
+      operation: 'update_dbserver_credentials',
+      // password/sshPrivateKey deliberately omitted from the echoed parameters
+      parameters: {
+        dbserverId: args.dbserverId,
+        username: args.username,
+        sshPublicKey: args.sshPublicKey
+      }
+    };
+  }
+
+  const data = {
+    hostId: args.dbserverId,
+    username: args.username,
+    password: args.password,
+    sshPrivateKey: args.sshPrivateKey,
+    sshPublicKey: args.sshPublicKey
+  };
+  return await ndbClient.post(`/dbservers/${args.dbserverId}/creds`, data);
 }
 
 async function handleDeleteDbserver(args: any) {

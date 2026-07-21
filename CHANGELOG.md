@@ -9,6 +9,7 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ### Added
 - `update_clone` tool (mirrors `update_database`/`update_dbserver`)
+- `update_dbserver_credentials` tool (rotate the OS username/password or SSH key pair NDB uses to access a database server VM)
 
 ## [1.4.0] - 2026-07-21
 

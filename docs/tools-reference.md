@@ -249,6 +249,23 @@ Update the description of database server 'sales-prod-01'
 Set environment and owner tags on database server abc123
 ```
 
+### `update_dbserver_credentials`
+Update the OS-level access credentials (password and/or SSH keys) NDB uses to connect to a database server VM. Returns an asynchronous NDB operation, not the updated dbserver object — use `get_operation` to track completion.
+
+**Parameters:**
+- `dbserverId` (required): Database server ID
+- `username` (optional): New OS username
+- `password` (optional): New OS password
+- `sshPrivateKey` (optional): New SSH private key
+- `sshPublicKey` (optional): New SSH public key
+- `requiresUserValidation` (optional, default `true`): While true, returns the operation details for review instead of executing (secrets are not echoed back); must be explicitly set to `false` after user confirmation to actually update the credentials
+
+**Example Usage:**
+```
+Rotate the SSH key NDB uses for database server 'sales-prod-01'
+Update the OS password NDB uses to manage dbserver abc123
+```
+
 ### `delete_dbserver`
 Deregister (and optionally delete) a database server from NDB.
 
