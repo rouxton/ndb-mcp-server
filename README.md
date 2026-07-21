@@ -4,17 +4,15 @@ A Model Context Protocol server that enables Claude Desktop and other MCP-compat
 
 Transform complex database operations into simple conversations: *"Create a clone of the sales database for testing"* or *"Show me all databases with backup issues"*.
 
+This server isn't meant to be a complete wrapper around the NDB API. Instead, it focuses on the day-to-day operations that DBAs, DevOps, SysAdmins, and L2 support teams actually reach for, exposed in the simplest and safest way possible — confirmation before changes and a stop-and-ask policy on errors are built into every tool by default.
+
 ## Custom Instructions Support
 
-**Configure your NDB assistant's behavior:**
-- ✅ **Confirmation prompts** before creation operations
-- ⏸️ **Pause on errors** with user guidance options
-- 📝 **Customizable response styles** (concise, verbose, structured)
-- 🛠️ **Behavioral instructions** via environment variables
+Tailor the assistant's guidance to your context via `NDB_CUSTOM_INSTRUCTIONS` — a pipe-separated list of free-text guidelines (security practices, deployment preferences, compliance notes, etc.) that gets appended to the server's instructions and surfaced to the MCP client.
 
 ## Quick Start
 
-🚀 **[5-Minute Setup Guide](docs/quick-start.md)** - Get started immediately with presets and examples
+🚀 **[5-Minute Setup Guide](docs/quick-start.md)** - Get started immediately with examples
 
 ### Prerequisites
 - **Node.js** 18.0.0 or later
@@ -55,7 +53,7 @@ Transform complex database operations into simple conversations: *"Create a clon
    npm run test:mcp         # Test MCP functionality
    ```
 
-The configuration wizard (`npm run configure`) sets up NDB connection settings plus the custom instructions above — presets, industry-specific examples, and behavior controls are covered in the [Configuration Guide](docs/configuration-guide.md).
+The configuration wizard (`npm run configure`) sets up NDB connection settings plus the custom instructions above — industry-specific examples are covered in the [Configuration Guide](docs/configuration-guide.md).
 
 ## What You Can Do
 
@@ -110,7 +108,7 @@ The configuration wizard (`npm run configure`) sets up NDB connection settings p
 ## Documentation
 
 **Configuration & Setup:**
-- [Quick Start Guide](docs/quick-start.md) - 5-minute setup with presets and examples
+- [Quick Start Guide](docs/quick-start.md) - 5-minute setup with examples
 - [Configuration Guide](docs/configuration-guide.md) - Advanced configuration and custom instructions
 - [Complete Setup Guide](docs/setup-and-configuration.md) - Detailed installation, configuration, and security
 
