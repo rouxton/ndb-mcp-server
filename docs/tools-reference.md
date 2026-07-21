@@ -821,10 +821,10 @@ Resolve and/or acknowledge one or more alerts. The same resolved/acknowledged st
 
 **Parameters:**
 - `alertIds` (required): One or more alert IDs to update
-- `resolved` (optional): Mark the alert(s) as resolved
-- `resetResolved` (optional, default `false`): Reset the resolved state back to its default instead of setting it
-- `acknowledged` (optional): Mark the alert(s) as acknowledged
-- `resetAcknowledged` (optional, default `false`): Reset the acknowledged state back to its default instead of setting it
+- `resolved` (optional): Mark the alert(s) as resolved — `resetResolved` is applied automatically when this is provided
+- `resetResolved` (optional, default `false`): Applied automatically when `resolved` is provided. Only set manually to reset the resolved state to its default without providing `resolved`
+- `acknowledged` (optional): Mark the alert(s) as acknowledged — `resetAcknowledged` is applied automatically when this is provided
+- `resetAcknowledged` (optional, default `false`): Applied automatically when `acknowledged` is provided. Only set manually to reset the acknowledged state to its default without providing `acknowledged`
 
 **Example Usage:**
 ```

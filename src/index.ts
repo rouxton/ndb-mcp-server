@@ -596,10 +596,10 @@ server.registerTool(
 
     **Parameters:**
     - **alertIds** (required): One or more alert IDs to update
-    - **resolved** (optional): Mark the alert(s) as resolved
-    - **resetResolved** (optional, default: false): Reset the resolved state back to its default instead of setting it
-    - **acknowledged** (optional): Mark the alert(s) as acknowledged
-    - **resetAcknowledged** (optional, default: false): Reset the acknowledged state back to its default instead of setting it
+    - **resolved** (optional): Mark the alert(s) as resolved. resetResolved is applied automatically when this is provided.
+    - **resetResolved** (optional, default: false): Applied automatically when resolved is provided. Only set this manually to reset the resolved state to its default without providing resolved.
+    - **acknowledged** (optional): Mark the alert(s) as acknowledged. resetAcknowledged is applied automatically when this is provided.
+    - **resetAcknowledged** (optional, default: false): Applied automatically when acknowledged is provided. Only set this manually to reset the acknowledged state to its default without providing acknowledged.
 
     **Returned Fields:**
     - Full updated alert object(s)
@@ -610,10 +610,10 @@ server.registerTool(
     `,
     inputSchema: {
       alertIds: z.array(z.string()).min(1).describe('One or more alert IDs to update'),
-      resolved: z.boolean().describe('Mark the alert(s) as resolved').optional(),
-      resetResolved: z.boolean().describe('Reset the resolved state back to its default instead of setting it').default(false),
-      acknowledged: z.boolean().describe('Mark the alert(s) as acknowledged').optional(),
-      resetAcknowledged: z.boolean().describe('Reset the acknowledged state back to its default instead of setting it').default(false)
+      resolved: z.boolean().describe('Mark the alert(s) as resolved. resetResolved is applied automatically when this is provided.').optional(),
+      resetResolved: z.boolean().describe('Applied automatically when resolved is provided. Only set this manually to reset the resolved state to its default without providing resolved.').default(false),
+      acknowledged: z.boolean().describe('Mark the alert(s) as acknowledged. resetAcknowledged is applied automatically when this is provided.').optional(),
+      resetAcknowledged: z.boolean().describe('Applied automatically when acknowledged is provided. Only set this manually to reset the acknowledged state to its default without providing acknowledged.').default(false)
     },
     annotations: { readOnlyHint: false, destructiveHint: false, idempotentHint: true, openWorldHint: true }
   },
@@ -3664,12 +3664,19 @@ async function handleGetAlert(args: any) {
 }
 
 async function handleUpdateAlert(args: any) {
+  // The NDB API only applies resolved/acknowledged when their paired resetResolved/
+  // resetAcknowledged flag is true (same pattern as slaId/schedule in UpdateTimeMachineModel —
+  // see the update_time_machine fix). Deriving the flags here means the caller only needs to
+  // supply the field it wants changed, rather than also remembering the paired reset flag.
+  const resetResolved = args.resolved !== undefined ? true : (args.resetResolved || false);
+  const resetAcknowledged = args.acknowledged !== undefined ? true : (args.resetAcknowledged || false);
+
   const payload = args.alertIds.map((id: string) => ({
     id,
     resolved: args.resolved,
-    resetResolved: args.resetResolved || false,
+    resetResolved,
     acknowledged: args.acknowledged,
-    resetAcknowledged: args.resetAcknowledged || false
+    resetAcknowledged
   }));
   return await ndbClient.put('/alerts', payload);
 }
