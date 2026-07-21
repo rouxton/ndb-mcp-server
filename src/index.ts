@@ -1013,6 +1013,32 @@ server.registerTool(
   makeToolHandler(handleResumeTimeMachine)
 );
 
+server.registerTool(
+  'trigger_log_catchup',
+  {
+    description: `Trigger an on-demand log catchup for a time machine, pulling the latest transaction logs from the source database ahead of the regular schedule.
+
+    **Key Features:**
+    - Ensures the most recent transaction logs are captured before a point-in-time restore, snapshot, or clone from the latest available point
+    - Each call starts a new, independent operation — repeated calls are not idempotent
+
+    **Use Cases:**
+    - Guarantee the latest logs are protected right before creating a clone with latestSnapshot=true or a PITR restore
+    - Force a log catchup for troubleshooting when scheduled catchups appear delayed
+    `,
+    inputSchema: {
+      timeMachineId: z.string().describe('Time machine ID'),
+      forRestore: z.boolean().describe('Whether this catchup is being performed as part of a restore workflow').default(false),
+      actionArguments: z.array(z.object({
+        name: z.string().optional(),
+        value: z.union([z.string(), z.number(), z.boolean()]).optional()
+      })).describe('Additional engine-specific arguments. Defaults to the standard switch_log action when omitted.').optional()
+    },
+    annotations: { readOnlyHint: false, destructiveHint: false, idempotentHint: false, openWorldHint: true }
+  },
+  makeToolHandler(handleTriggerLogCatchup)
+);
+
 // update_time_machine is one of the 5 tools whose handler runs its own strict Zod validation
 // (UpdateTimeMachineRequestSchema.safeParse) and returns a structured {status:'validation_error',
 // errors} response instead of failing outright. Per the agreed hybrid rule, its wire-level schema
@@ -3068,6 +3094,16 @@ async function handleResumeTimeMachine(args: any) {
     resetCapability: args.resetCapability || false
   };
   return await ndbClient.patch(`/tms/${args.timeMachineId}/resume`, data);
+}
+
+async function handleTriggerLogCatchup(args: any) {
+  const data = {
+    forRestore: args.forRestore || false,
+    actionArguments: (Array.isArray(args.actionArguments) && args.actionArguments.length > 0)
+      ? args.actionArguments
+      : [{ name: 'switch_log', value: 'true' }]
+  };
+  return await ndbClient.post(`/tms/${args.timeMachineId}/log-catchups`, data);
 }
 
 async function handleUpdateTimeMachine(args: any) {

@@ -455,6 +455,20 @@ Resume time machine after maintenance
 Restart backups and reset capability timeline
 ```
 
+### `trigger_log_catchup`
+Trigger an on-demand log catchup for a time machine, pulling the latest transaction logs from the source database ahead of the regular schedule. Useful right before a clone/restore from the latest point, or to force a catchup when the scheduled one appears delayed. Each call starts a new, independent operation — not idempotent.
+
+**Parameters:**
+- `timeMachineId` (required): Time machine ID
+- `forRestore` (optional, default `false`): Whether this catchup is part of a restore workflow
+- `actionArguments` (optional): Array of `{name, value}` engine-specific arguments — defaults to the standard `switch_log` action when omitted
+
+**Example Usage:**
+```
+Force a log catchup on time machine before cloning the latest data
+Trigger log catchup ahead of a PITR restore
+```
+
 ### `update_time_machine`
 Update a time machine's name, description, SLA, schedule, or tags. Changing the SLA away from `NONE` is safe (manual snapshots kept, automated ones start under the new SLA); going from an active SLA back to `NONE` deletes the accumulated automated snapshots/logs (manual snapshots are unaffected).
 
