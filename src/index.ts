@@ -11,23 +11,20 @@
 // Load environment variables from .env file
 import 'dotenv/config';
 // import "mcps-logger/console"; // Uncomment if you want to use console logging
-import { Server } from '@modelcontextprotocol/sdk/server/index.js';
+import { McpServer } from '@modelcontextprotocol/sdk/server/mcp.js';
 import { StdioServerTransport } from '@modelcontextprotocol/sdk/server/stdio.js';
+import { z } from 'zod';
 import { EngineParameter, ParameterClassification, ValidationResponse } from './types.js';
 import {
-  CallToolRequestSchema,
   ErrorCode,
-  ListToolsRequestSchema,
   McpError,
 } from '@modelcontextprotocol/sdk/types.js';
 
 import { NDBClient, createNDBClient } from './ndb_client.js';
 import { advancedFilter, validateAndCollectMissingParams, mapTags, mapNameValueProperties, paginate } from './utils.js';
-import { tools } from './tools.js';
 import { ProvisionDatabaseRequestSchema, RestoreDatabaseRequestSchema, UpdateTimeMachineRequestSchema, CreateCloneRequestSchema, CreateDbserverRequestSchema } from './schemas.js';
-import type { ToolCallArgs } from './types.js';
-import { 
-  loadCustomInstructions, 
+import {
+  loadCustomInstructions,
   generateSystemPrompt
 } from './custom_instructions.js';
 
@@ -64,7 +61,7 @@ ${generateSystemPrompt(customInstructionsConfig)}
 `;
 
 // Create the MCP server
-const server = new Server(
+const server = new McpServer(
   {
     name: 'ndb-mcp-server',
     version: '1.4.1', // Updated version with custom instructions support
@@ -96,212 +93,2005 @@ try {
   process.exit(1);
 }
 
-// List tools handler
-server.setRequestHandler(ListToolsRequestSchema, async () => {
-  return { tools };
-});
-
-// Call tool handler
-server.setRequestHandler(CallToolRequestSchema, async (request) => {
-  const { name, arguments: args } = request.params;
-
-  try {
-    // Execute the tool and get its response
-    const result = await handleToolCall(name, args as ToolCallArgs);
-
-    // Return the tool result (compact JSON to minimize token usage;
-    // custom instructions are advertised once, in the initialize response, not repeated per call)
-    return {
-      content: [{
-        type: "text",
-        text: JSON.stringify(result)
-      }]
-    };
-  } catch (error) {
-    if (error instanceof McpError) {
-      throw error;
-    }
-    const errorMessage = error instanceof Error ? error.message : 'Unknown error occurred';
-    const statusCode = (error as any).response?.status;
-    const responseData = (error as any).response?.data;
-
-    let detailedError = `NDB API Error: ${errorMessage}`;
-    if (statusCode) {
-      detailedError += ` (HTTP ${statusCode})`;
-    }
-    if (responseData) {
-      detailedError += `\nResponse: ${JSON.stringify(responseData)}`;
-    }
-    // Return error
-    return {
-      content: [{
-        type: "text",
-        text: JSON.stringify({
-          status: 'error',
-          message: errorMessage,
-          details: detailedError,
-          timestamp: new Date().toISOString()
-        })
-      }]
-    };
+// Formats an unexpected failure into the CallToolResult content the server has always returned
+// for it (compact JSON error payload). McpError instances are re-thrown as-is so the SDK surfaces
+// them as protocol-level errors, exactly as before the McpServer migration.
+function toToolError(error: unknown): { content: [{ type: 'text'; text: string }] } {
+  if (error instanceof McpError) {
+    throw error;
   }
-});
+  const errorMessage = error instanceof Error ? error.message : 'Unknown error occurred';
+  const statusCode = (error as any).response?.status;
+  const responseData = (error as any).response?.data;
 
-/**
- * Handle tool calls by routing to appropriate handlers
- */
-async function handleToolCall(name: string, args: ToolCallArgs): Promise<any> {
-  switch (name) {
-    // Database Management
-    case 'list_databases':
-      return handleListDatabases(args);
-    case 'get_database':
-      return handleGetDatabase(args);
-    case 'provision_database':
-      return handleProvisionDatabase(args); 
-    case 'register_database':
-      return handleRegisterDatabase(args);
-    case 'update_database':
-      return handleUpdateDatabase(args);
-    case 'remove_database':
-      return handleRemoveDatabase(args);
-
-    // Database Server Management
-    case 'list_dbservers':
-      return handleListDbservers(args);
-    case 'get_dbserver':
-      return handleGetDbserver(args);
-    case 'create_dbserver':
-      return handleCreateDbserver(args);
-    case 'register_dbserver':
-      return handleRegisterDbserver(args);
-    case 'update_dbserver':
-      return handleUpdateDbserver(args);
-    case 'delete_dbserver':
-      return handleDeleteDbserver(args);
-
-    // Clone Management
-    case 'list_clones':
-      return handleListClones(args);
-    case 'get_clone':
-      return handleGetClone(args);
-    case 'create_clone':
-      return handleCreateClone(args);
-    case 'refresh_clone':
-      return handleRefreshClone(args);
-    case 'delete_clone':
-      return handleDeleteClone(args);
-
-    // Time Machine Management
-    case 'list_time_machines':
-      return handleListTimeMachines(args);
-    case 'get_time_machine':
-      return handleGetTimeMachine(args);
-    case 'get_time_machine_capability':
-      return handleGetTimeMachineCapability(args);
-    case 'pause_time_machine':
-      return handlePauseTimeMachine(args);
-    case 'resume_time_machine':
-      return handleResumeTimeMachine(args);
-    case 'add_authorized_server':
-      return handleAddAuthorizedServer(args);
-    case 'get_authorized_server':
-      return handleGetAuthorizedServer(args);
-    case 'get_time_machine_access':
-      return handleGetTimeMachineAccess(args);
-    case 'grant_time_machine_access':
-      return handleGrantTimeMachineAccess(args);
-
-    // Snapshot Management
-    case 'list_snapshots':
-      return handleListSnapshots(args);
-    case 'get_snapshot':
-      return handleGetSnapshot(args);
-    case 'take_snapshot':
-      return handleTakeSnapshot(args);
-    case 'delete_snapshot':
-      return handleDeleteSnapshot(args);
-    case 'replicate_snapshot':
-      return handleReplicateSnapshot(args);
-
-    // Infrastructure
-    case 'list_clusters':
-      return handleListClusters(args);
-    case 'get_cluster':
-      return handleGetCluster(args);
-    case 'get_cluster_by_name':
-      return handleGetClusterByName(args);
-    case 'list_profiles':
-      return handleListProfiles(args);
-    case 'get_profile':
-      return handleGetProfile(args);  
-    case 'list_slas':
-      return handleListSlas(args);
-    case 'get_sla':
-      return handleGetSla(args);
-
-    // Operations and Monitoring
-    case 'list_operations':
-      return handleListOperations(args);
-    case 'get_operation':
-      return handleGetOperation(args);
-    case 'list_alerts':
-      return handleListAlerts(args);
-    case 'get_alert':
-      return handleGetAlert(args);
-
-    // User Management
-    case 'list_users':
-      return handleListUsers(args);
-    case 'get_user':
-      return handleGetUser(args);
-    case 'list_roles':
-      return handleListRoles(args);  
-    case 'get_current_user':
-      return handleGetCurrentUser();
-
-    // Tag Management
-    case 'list_tags':
-      return handleListTags(args);
-    case 'create_tag':
-      return handleCreateTag(args);
-    case 'update_tag':
-      return handleUpdateTag(args);
-    case 'delete_tag':
-      return handleDeleteTag(args);
-
-    // Storage Consumption & Monitoring
-    case 'get_storage_overview':
-      return handleGetStorageOverview(args);
-    case 'get_tms_storage_overview':
-      return handleGetTimeMachineStorageOverview(args);
-    case 'get_tms_consumption':
-      return handleGetTimeMachineConsumption(args);
-    case 'get_tms_storage_trend':
-      return handleGetTimeMachineStorageTrend(args);
-    case 'get_cluster_storage_trend':
-      return handleGetClusterStorageTrend(args);
-    case 'get_source_storage_trend':
-      return handleGetSourceStorageTrend(args);
-    case 'get_clone_storage_trend':
-      return handleGetCloneStorageTrend(args);
-    case 'get_tms_health_summary':
-      return handleGetTmsHealthSummary(args);
-    case 'get_backup_health':
-      return handleGetBackupHealth(args);
-
-    // Database Restore
-    case 'restore_database':
-      return handleRestoreDatabase(args);
-    case 'update_time_machine':
-      return handleUpdateTimeMachine(args);
-
-    
-    default:
-      throw new McpError(ErrorCode.MethodNotFound, `Unknown tool: ${name}`);
+  let detailedError = `NDB API Error: ${errorMessage}`;
+  if (statusCode) {
+    detailedError += ` (HTTP ${statusCode})`;
   }
+  if (responseData) {
+    detailedError += `\nResponse: ${JSON.stringify(responseData)}`;
+  }
+  return {
+    content: [{
+      type: 'text',
+      text: JSON.stringify({
+        status: 'error',
+        message: errorMessage,
+        details: detailedError,
+        timestamp: new Date().toISOString()
+      })
+    }]
+  };
 }
 
+// Wraps a successful handler result in the compact CallToolResult shape every tool has always
+// returned (minimized JSON; custom instructions are advertised once in the initialize response,
+// not repeated per call).
+function toToolResult(result: any): { content: [{ type: 'text'; text: string }] } {
+  return { content: [{ type: 'text', text: JSON.stringify(result) }] };
+}
+
+// Shared per-tool callback wrapper, replacing the single CallToolRequestSchema handler that
+// existed before the McpServer migration (registerTool requires one callback per tool).
+function makeToolHandler(fn: (args: any) => Promise<any>) {
+  return async (args: any) => {
+    try {
+      return toToolResult(await fn(args));
+    } catch (error) {
+      return toToolError(error);
+    }
+  };
+}
+
+///////////////////////////////////
+// Tag Management (migrated to native Zod schemas)
+///////////////////////////////////
+server.registerTool(
+  'list_tags',
+  {
+    description: `Get all tags. Tags can be filtered by entity type, ID, and name.
+
+    **Available Filters:**
+    - **entityType**: Filter by entity type - DATABASE, TIME_MACHINE, CLONE, DATABASE_SERVER
+    - **id**: Filter tags by tag ID
+    - **name**: Filter tags by tag name
+
+    **Returned Fields:**
+    - id: Tag ID
+    - name: Tag name
+    - description: Tag description
+    - owner: Owner of the tag
+    - required: Whether the tag is required
+    - status: Tag status (ENABLED or DEPRECATED)
+    - entityType: Type of entity this tag applies to
+    - values: Number of values assigned to this tag
+    - dateCreated: Creation timestamp
+    - dateModified: Last modification timestamp
+
+    **Use Cases:**
+    - List all available tags in the NDB system
+    - Find tags for a specific entity type (e.g., all DATABASE tags)
+    - Get tag information for assignment to entities
+    - Search for specific tags by name or ID
+
+    **Note:** Tags must be pre-existing in NDB before they can be assigned to any entity such as databases, clones, time machines, or database servers.
+    `,
+    inputSchema: {
+      entityType: z.enum(['DATABASE', 'TIME_MACHINE', 'CLONE', 'DATABASE_SERVER']).describe('Filter tags by entity type').optional(),
+      id: z.string().describe('Filter tags by tag ID').optional(),
+      name: z.string().describe('Filter tags by tag name').optional()
+    },
+    annotations: { readOnlyHint: true, openWorldHint: true }
+  },
+  makeToolHandler(handleListTags)
+);
+
+server.registerTool(
+  'create_tag',
+  {
+    description: `Create a new tag in NDB.
+
+    **Key Features:**
+    - Create a new tag that can be assigned to various entity types
+    - Tags can be marked as required for organization purposes
+    - Tags can have ENABLED or DEPRECATED status
+
+    **Parameters:**
+    - **name** (required): The name of the tag
+    - **entityType** (required): Type of entity this tag applies to (DATABASE, TIME_MACHINE, CLONE, DATABASE_SERVER)
+    - **description** (optional): Description for the tag
+    - **required** (optional, default: false): Whether this tag is required for entities
+    - **status** (optional, default: ENABLED): Tag status - ENABLED or DEPRECATED
+
+    **Use Cases:**
+    - Create tags for organizing and categorizing entities
+    - Use tags for cost allocation (e.g., "CostCenter"), environment tracking (prod, dev, test), or business units
+    - Create required tags to enforce consistent tagging across entities
+    - Create tags before assigning them to databases, clones, time machines, or database servers
+
+    **Note:** Tag names should be unique and descriptive. The entityType determines which entity types can use this tag.
+    `,
+    inputSchema: {
+      name: z.string().describe('The name of the tag'),
+      entityType: z.enum(['DATABASE', 'TIME_MACHINE', 'CLONE', 'DATABASE_SERVER']).describe('Type of entity this tag applies to'),
+      description: z.string().describe('Description for the tag').optional(),
+      required: z.boolean().describe('Whether this tag is required for entities').default(false),
+      status: z.enum(['ENABLED', 'DEPRECATED']).describe('Tag status').default('ENABLED')
+    },
+    annotations: { readOnlyHint: false, destructiveHint: false, idempotentHint: false, openWorldHint: true }
+  },
+  makeToolHandler(handleCreateTag)
+);
+
+server.registerTool(
+  'update_tag',
+  {
+    description: `Update an existing tag in NDB.
+
+    **Key Features:**
+    - Update tag properties (name, description, owner, status)
+    - Change whether a tag is required or optional
+    - Enable or deprecate tags
+
+    **Parameters:**
+    - **id** (required): The ID of the tag to update
+    - **name** (required): New name for the tag
+    - **owner** (required): Owner ID for the tag
+    - **description** (optional): New description for the tag
+    - **required** (optional): Whether this tag is required for entities
+    - **status** (optional): Tag status - ENABLED or DEPRECATED
+
+    **Use Cases:**
+    - Rename tags for clarity or consistency
+    - Update tag descriptions to reflect current usage
+    - Change tag ownership
+    - Deprecate tags that are no longer in use
+    - Modify tag requirements as organization policies change
+
+    **Important:** The owner parameter is required when updating a tag and must be a valid user ID in the system.
+    `,
+    inputSchema: {
+      id: z.string().describe('The ID of the tag to update'),
+      name: z.string().describe('New name for the tag'),
+      owner: z.string().describe('Owner ID for the tag'),
+      description: z.string().describe('New description for the tag').optional(),
+      required: z.boolean().describe('Whether this tag is required for entities').optional(),
+      status: z.enum(['ENABLED', 'DEPRECATED']).describe('Tag status').optional()
+    },
+    annotations: { readOnlyHint: false, destructiveHint: true, idempotentHint: true, openWorldHint: true }
+  },
+  makeToolHandler(handleUpdateTag)
+);
+
+server.registerTool(
+  'delete_tag',
+  {
+    description: `Delete a tag from NDB.
+
+    **Key Features:**
+    - Remove a tag from the system
+    - Tag must not be assigned to any entities before deletion
+
+    **Parameters:**
+    - **id** (required): The ID of the tag to delete
+
+    **Use Cases:**
+    - Remove tags that are no longer needed
+    - Clean up obsolete tag definitions
+    - Remove deprecated tags from the system
+
+    **Important:**
+    - Before deleting a tag, ensure it is not assigned to any databases, clones, time machines, or database servers
+    - Verify tag assignments before attempting deletion to avoid errors
+    - The operation will fail if the tag is still in use
+
+    **Parameter: requiresUserValidation**
+    - Default: true (requires explicit user validation)
+    - While true, returns the operation details for review instead of executing
+    - Must be explicitly set to false, after user confirmation, to actually delete the tag
+    `,
+    inputSchema: {
+      id: z.string().describe('The ID of the tag to delete'),
+      requiresUserValidation: z.boolean().describe('When true (default), returns the operation details for review instead of executing. Must be explicitly set to false, after user confirmation, to actually delete the tag.').default(true)
+    },
+    annotations: { readOnlyHint: false, destructiveHint: true, idempotentHint: true, openWorldHint: true }
+  },
+  makeToolHandler(handleDeleteTag)
+);
+
+///////////////////////////////////
+// Infrastructure & Reference Data (migrated to native Zod schemas)
+///////////////////////////////////
+server.registerTool(
+  'list_clusters',
+  {
+    description: `Get list of all Nutanix clusters with advanced filtering and reduced schema mapping. Returns only the most relevant fields for each cluster.
+
+**Returned fields:**
+- id: string
+- name: string
+- uniqueName: string
+- ipAddresses: string[]
+- fqdns: string[]
+- description: string
+- cloudType: string
+- dateCreated: string
+- dateModified: string
+- ownerId: string
+- status: string
+- version: string
+- hypervisorType: string
+- hypervisorVersion: string
+
+**Advanced Filtering:**
+- Use valueType/value to filter the result set after mapping. Supports all returned fields, including array length (e.g. ipAddresses, fqdns).
+- Operators: !value (not), =value (exact match), >value/<value/>=value/<=value (comparison — works on numbers, dotted versions, and dates YYYY-MM-DD), *value*/value*/*value (contains/starts with/ends with). Combine values with & (AND) and | (OR) inside a single value.
+- Multiple filters: combine with comma-separated valueType/value pairs
+- Examples:
+  - Find clusters with name containing 'prod': valueType="name", value="*prod*"
+  - Find clusters with more than one IP: valueType="ipAddresses", value=">1"
+  - Find clusters not in READY status: valueType="status", value="!READY"
+  - Find clusters created after 2024-01-01: valueType="dateCreated", value=">2024-01-01"
+  - Find clusters running AOS 6.5 or higher: valueType="version", value=">=6.5"
+- **Unsure of an exact field name or its value format?** Call this tool once with limit=1 to sample a real record before refining your filter.
+
+**Performance Note:** Always use specific filters to reduce result set size in large environments.
+`,
+    inputSchema: {
+      valueType: z.string().describe('Comma-separated list of attribute names to filter on (e.g. "name", "status,cloudType")').optional(),
+      value: z.string().describe('Comma-separated list of values corresponding to valueType. Use operators: !value (not), >value/<value (comparison), *value* (contains).').optional(),
+      limit: z.number().describe('Maximum number of results to return (applied after filtering). Omit to return all matching results.').optional(),
+      offset: z.number().describe('Number of results to skip before applying limit (for paging through results). Ignored if limit is not set.').default(0)
+    },
+    annotations: { readOnlyHint: true, openWorldHint: true }
+  },
+  makeToolHandler(handleListClusters)
+);
+
+server.registerTool(
+  'get_cluster',
+  {
+    description: 'Get full details for a single Nutanix cluster by ID. Use list_clusters with filters instead when looking at more than one cluster.',
+    inputSchema: {
+      clusterId: z.string().describe('Cluster ID')
+    },
+    annotations: { readOnlyHint: true, openWorldHint: true }
+  },
+  makeToolHandler(handleGetCluster)
+);
+
+server.registerTool(
+  'get_cluster_by_name',
+  {
+    description: 'Get full details for a single Nutanix cluster by name, as an alternative to get_cluster when only the name is known.',
+    inputSchema: {
+      clusterName: z.string().describe('Cluster name')
+    },
+    annotations: { readOnlyHint: true, openWorldHint: true }
+  },
+  makeToolHandler(handleGetClusterByName)
+);
+
+server.registerTool(
+  'list_profiles',
+  {
+    description: `Get a list of all profiles with advanced filtering options.
+
+**Profile types:**
+- **Software**: The image that will be used to create the database (e.g. a specific version of PostgreSQL, Oracle, etc.).
+- **Compute**: The resources that will be allocated to the database (CPU, RAM, etc.). Compute profiles are database engine agnostic, meaning they can be used for any database engine.
+- **Network**: The network configuration that will be applied to the database (VLAN, subnet, etc.).
+- **Database_Parameter**: The database parameters that will be applied to the database (init parameters, tuning, etc.).
+- **WindowsDomain**: The Windows domain configuration for SQL Server databases (engine will always be sqlserver_database).
+
+**API-side filtering parameters:**
+- **engine**: Filter by database engine (e.g. postgres_database, oracle_database, etc.)
+- **type**: Filter by profile type (Software, Compute, Network, Database_Parameter)
+
+These parameters are sent directly to the NDB API to reduce the result set before advanced filtering is applied.
+
+**Advanced Filtering (MCP server-side):**
+- Use valueType/value to filter the result set returned by the API before sending to the LLM.
+- Supports filtering on top-level profile fields and nested properties of versions (e.g. versions.name, versions.published, versions.length).
+- Operators: !value (not), =value (exact match), >value/<value/>=value/<=value (comparison — works on numbers, dotted versions, and dates YYYY-MM-DD), *value*/value*/*value (contains/starts with/ends with). Combine values with & (AND) and | (OR) inside a single value.
+- Multiple filters: combine with comma-separated valueType/value pairs
+- Example: Find all user-defined PostgreSQL software profiles with at least 2 published versions: valueType="engineType,type,systemProfile,versions.length,versions.published", value="postgres_database,Software,false,>=2,true"
+- **Unsure of an exact field name or its value format?** Call this tool once with limit=1 and engine/type filters to sample a real profile before refining your filter.
+
+**Available valueType fields:**
+- **id, name, description, owner, engineType, type, nxClusterId, dbVersion, systemProfile, dateCreated, dateModified** (top-level)
+- **versions.length**: Number of versions
+- **versions.<property>**: Any property of a version (e.g. versions.name, versions.published, versions.version)
+- **versions.properties.<name>**: A named engine-specific property of a version's own properties array (name/value pairs, e.g. version-specific settings) — sample first (limit=1) if the exact name is unknown
+
+**Returned fields:**
+- Only the following fields are included: id, name, description, dateCreated, dateModified, owner, engineType, type, nxClusterId, topology, dbVersion, systemProfile, assocDbServers, assocDatabases, latestVersion, latestVersionId, versions (with the same fields for each version).
+
+**Use Cases:**
+- List all available software or compute profiles for a given engine
+- Filter profiles by owner, type, or cluster
+- Search for profiles with specific naming patterns
+- Filter on the number or properties of versions (e.g. only profiles with published versions)
+- Get a concise overview of profile versions and their publication status
+`,
+    inputSchema: {
+      engine: z.enum(['oracle_database', 'postgres_database', 'sqlserver_database', 'mariadb_database', 'mysql_database', 'mongodb_database']).describe('Filter by database engine').optional(),
+      type: z.enum(['Software', 'Compute', 'Network', 'Database_Parameter', 'WindowsDomain']).describe('Filter by profile type').optional(),
+      valueType: z.string().describe('Comma-separated list of fields to filter on (e.g. "name,type,systemProfile")').optional(),
+      value: z.string().describe('Comma-separated list of values to filter by (e.g. "*prod*,Software,false")').optional(),
+      limit: z.number().describe('Maximum number of results to return (applied after filtering). Omit to return all matching results.').optional(),
+      offset: z.number().describe('Number of results to skip before applying limit (for paging through results). Ignored if limit is not set.').default(0)
+    },
+    annotations: { readOnlyHint: true, openWorldHint: true }
+  },
+  makeToolHandler(handleListProfiles)
+);
+
+server.registerTool(
+  'get_profile',
+  {
+    description: 'Get full details for a single profile (Software, Compute, Network, or Database_Parameter) by ID or name, including all its versions. Use list_profiles with filters instead when looking at more than one profile.',
+    inputSchema: {
+      profileId: z.string().describe('Profile ID or name'),
+      byName: z.boolean().describe('Whether to search by name instead of ID').default(false),
+      engine: z.enum(['oracle_database', 'postgres_database', 'sqlserver_database', 'mariadb_database', 'mysql_database', 'mongodb_database']).describe('Filter by database engine (required when searching by name)').optional(),
+      type: z.enum(['Software', 'Compute', 'Network', 'Database_Parameter']).describe('Filter by profile type (required when searching by name)').optional()
+    },
+    annotations: { readOnlyHint: true, openWorldHint: true }
+  },
+  makeToolHandler(handleGetProfile)
+);
+
+server.registerTool(
+  'list_slas',
+  {
+    description: 'Get the list of all SLA policies defined in NDB, each describing a backup frequency and retention duration. Use get_sla for full details on a single policy.',
+    inputSchema: {},
+    annotations: { readOnlyHint: true, openWorldHint: true }
+  },
+  makeToolHandler(handleListSlas)
+);
+
+server.registerTool(
+  'get_sla',
+  {
+    description: 'Get full details for a single SLA policy by ID or name.',
+    inputSchema: {
+      slaId: z.string().describe('SLA ID or name'),
+      byName: z.boolean().describe('Whether to search by name instead of ID').default(false)
+    },
+    annotations: { readOnlyHint: true, openWorldHint: true }
+  },
+  makeToolHandler(handleGetSla)
+);
+
+server.registerTool(
+  'list_operations',
+  {
+    description: `Get list of operations (short info) with all supported filters from the NDB API.
+
+**Available parameters:**
+- dbserverId: Filter by database server ID
+- eraServer: Filter by era server (boolean)
+- ip: Filter by IP address
+- clientId: Filter by client ID
+- status: Filter by operation status
+- type: Filter by operation type
+- hideSubops: Hide sub-operations (boolean)
+- systemTriggered: Filter by system-triggered operations (boolean)
+- userTriggered: Filter by user-triggered operations (boolean)
+- scheduled: Filter by scheduled operations (boolean)
+- dateSubmitted: Filter by submission date (string)
+- fromTime: Filter by start time (string)
+- toTime: Filter by end time (string)
+- days: Number of days to look back (string)
+- entityId: Filter by entity ID
+- entityName: Filter by entity name
+- entityType: Filter by entity type
+- timeZone: Time zone for timestamps (default: UTC)
+- descending: Sort descending (boolean)
+- operationId: Filter by operation ID
+- timestamp: Filter by timestamp (string)
+- limit: Limit number of results (string)
+
+**Example usage:**
+- List all failed operations in the last 7 days: status="FAILED", days="7"
+- List operations for a specific database: entityId="<db-id>"
+- List only user-triggered operations: userTriggered=true
+`,
+    inputSchema: {
+      dbserverId: z.string().describe('Filter by database server ID').optional(),
+      eraServer: z.boolean().describe('Filter by era server').optional(),
+      ip: z.string().describe('Filter by IP address').optional(),
+      clientId: z.string().describe('Filter by client ID').optional(),
+      status: z.string().describe('Filter by operation status').optional(),
+      type: z.string().describe('Filter by operation type').optional(),
+      hideSubops: z.boolean().describe('Hide sub-operations').optional(),
+      systemTriggered: z.boolean().describe('Filter by system-triggered operations').optional(),
+      userTriggered: z.boolean().describe('Filter by user-triggered operations').optional(),
+      scheduled: z.boolean().describe('Filter by scheduled operations').optional(),
+      dateSubmitted: z.string().describe('Filter by submission date').optional(),
+      fromTime: z.string().describe('Filter by start time').optional(),
+      toTime: z.string().describe('Filter by end time').optional(),
+      days: z.string().describe('Number of days to look back').optional(),
+      entityId: z.string().describe('Filter by entity ID').optional(),
+      entityName: z.string().describe('Filter by entity name').optional(),
+      entityType: z.string().describe('Filter by entity type').optional(),
+      timeZone: z.string().describe('Time zone for timestamps (default: UTC)').optional(),
+      descending: z.boolean().describe('Sort descending').optional(),
+      operationId: z.string().describe('Filter by operation ID').optional(),
+      timestamp: z.string().describe('Filter by timestamp').optional(),
+      limit: z.number().describe('Maximum number of results to return. Sent directly to the NDB API (native filter, not applied after fetching like on other list_* tools).').optional()
+    },
+    annotations: { readOnlyHint: true, openWorldHint: true }
+  },
+  makeToolHandler(handleListOperations)
+);
+
+server.registerTool(
+  'get_operation',
+  {
+    description: 'Get full details and current status for a single NDB operation (e.g. a provisioning, cloning, or restore task) by ID. Use list_operations with filters instead when looking at more than one operation.',
+    inputSchema: {
+      operationId: z.string().describe('Operation ID'),
+      timeZone: z.string().describe('Time zone for timestamps').default('UTC')
+    },
+    annotations: { readOnlyHint: true, openWorldHint: true }
+  },
+  makeToolHandler(handleGetOperation)
+);
+
+server.registerTool(
+  'list_alerts',
+  {
+    description: `Get list of all alerts with advanced filtering options. Returns a reduced set of fields for each alert.
+
+**API-side filters:**
+- resolved: Filter by resolution status
+- timeInterval: Time interval filter
+
+**Advanced Filtering (MCP server-side):**
+- Use valueType/value to filter the result set after mapping. Supports all returned fields, including status, severity, type, entityType, entityId, entityName, dateCreated, resolved, acknowledged, etc.
+- Operators: !value (not), =value (exact match), >value/<value/>=value/<=value (comparison — works on numbers and dates YYYY-MM-DD), *value*/value*/*value (contains/starts with/ends with). Combine values with & (AND) and | (OR) inside a single value.
+- Multiple filters: combine with comma-separated valueType/value pairs
+- Examples:
+  - Find unresolved critical alerts: valueType="status,severity,resolved", value="OPEN,CRITICAL,false"
+  - Find alerts for a specific entity: valueType="entityId", value="<id>"
+  - Find alerts acknowledged by a user: valueType="acknowledgedBy", value="*admin*"
+- **Unsure of an exact field name or its value format?** Call this tool once with limit=1 to sample a real record before refining your filter.
+`,
+    inputSchema: {
+      resolved: z.string().describe('Filter by resolution status').optional(),
+      timeInterval: z.string().describe('Time interval filter').optional(),
+      valueType: z.string().describe('Comma-separated list of attribute names to filter on (e.g. "status,severity")').optional(),
+      value: z.string().describe('Comma-separated list of values corresponding to valueType').optional(),
+      limit: z.number().describe('Maximum number of results to return (applied after filtering). Omit to return all matching results.').optional(),
+      offset: z.number().describe('Number of results to skip before applying limit (for paging through results). Ignored if limit is not set.').default(0)
+    },
+    annotations: { readOnlyHint: true, openWorldHint: true }
+  },
+  makeToolHandler(handleListAlerts)
+);
+
+server.registerTool(
+  'get_alert',
+  {
+    description: 'Get full details for a single alert by ID. Use list_alerts with filters instead when looking at more than one alert.',
+    inputSchema: {
+      alertId: z.string().describe('Alert ID')
+    },
+    annotations: { readOnlyHint: true, openWorldHint: true }
+  },
+  makeToolHandler(handleGetAlert)
+);
+
+server.registerTool(
+  'list_users',
+  {
+    description: `Get all NDB users. Filtering is done using valueType and value fields, which are used to filter the response sent by the NDB API, for flexible filtering.
+
+    You can filter by any of the following attribute names available in the user object:
+    - username: user login, string
+    - email: user email, string
+    - isExternalAuth: true if user is authenticated on an external directory (Active Directory), boolean
+    - passwordExpired: true if password is expired, boolean
+
+    Operators: !value (not), =value (exact match), *value*/value*/*value (contains/starts with/ends with). Combine values with & (AND) and | (OR) inside a single value.
+
+    Examples:
+    - To filter by username: valueType = "username", value = "admin"
+    - To filter by isExternalAuth: valueType = "isExternalAuth", value = "true"
+    - To filter by username and passwordExpired: valueType = "username,passwordExpired", value = "admin,true"
+`,
+    inputSchema: {
+      valueType: z.string().describe('Comma-separated list of attribute names to filter on (e.g. "username", "username,isExternalAuth")').optional(),
+      value: z.string().describe('Comma-separated list of values corresponding to valueType (e.g. "admin", "admin,true")').optional(),
+      limit: z.number().describe('Maximum number of results to return (applied after filtering). Omit to return all matching results.').optional(),
+      offset: z.number().describe('Number of results to skip before applying limit (for paging through results). Ignored if limit is not set.').default(0)
+    },
+    annotations: { readOnlyHint: true, openWorldHint: true }
+  },
+  makeToolHandler(handleListUsers)
+);
+
+server.registerTool(
+  'get_user',
+  {
+    description: 'Get full details for a single NDB user by ID. Use list_users with filters instead when looking at more than one user, or get_current_user for the authenticated user\'s own account.',
+    inputSchema: {
+      userId: z.string().describe('User ID')
+    },
+    annotations: { readOnlyHint: true, openWorldHint: true }
+  },
+  makeToolHandler(handleGetUser)
+);
+
+server.registerTool(
+  'list_roles',
+  {
+    description: `List roles tool: calls /roles endpoint and returns an array of role objects.
+
+    **Returned Information:**
+    - id: string
+    - name: string
+    - description: string
+    - dateCreated: string
+    - dateModified: string
+    - createdBy: string
+    - systemRole: boolean
+    - internalRole: boolean
+    - privileges: string[]
+
+    **Use Case:**
+    - Retrieve all roles assigned to users in the system.
+    `,
+    inputSchema: {},
+    annotations: { readOnlyHint: true, openWorldHint: true }
+  },
+  makeToolHandler(handleListRoles)
+);
+
+server.registerTool(
+  'get_current_user',
+  {
+    description: `Get the current authenticated NDB user. Returns user details for the account associated with the current authentication context (API token or username/password).
+
+    **Returned fields:**
+    - id: User ID
+    - username: Login name
+    - email: Email address (if available)
+    - isExternalAuth: True if authenticated via external directory (e.g., Active Directory)
+    - passwordExpired: True if password is expired
+    - roles: Array of assigned roles (uuid), should be used with list_roles tools to get the role name
+
+    **Use Cases:**
+    - Identify the current user context for audit or troubleshooting
+    - Display user information in UI or logs
+    - Validate authentication and permissions
+    `,
+    inputSchema: {},
+    annotations: { readOnlyHint: true, openWorldHint: true }
+  },
+  makeToolHandler(handleGetCurrentUser)
+);
+
+///////////////////////////////////
+// Storage Consumption & Monitoring (migrated to native Zod schemas)
+///////////////////////////////////
+server.registerTool(
+  'get_storage_overview',
+  {
+    description: `Get complete storage consumption overview across the entire NDB environment.
+
+    Returns aggregated storage metrics for:
+    - Time Machines (snapshots and log backups)
+    - Databases and Clones
+    - Consumption across Clusters and Object stores
+
+    **Use Cases:**
+    - Capacity planning and resource forecasting
+    - Identify storage consumption trends across the entire NDB
+    - Plan for storage expansion
+    - Monitor overall data protection footprint
+
+    **Response includes:**
+    - Total storage used and available
+    - Breakdown by entity type (Time Machines, Databases, Clones)
+    - Storage distribution across clusters and object stores
+    - Historical trend data for capacity planning
+
+    **API:** GET /storage/overview
+    `,
+    inputSchema: {},
+    annotations: { readOnlyHint: true, openWorldHint: true }
+  },
+  makeToolHandler(handleGetStorageOverview)
+);
+
+server.registerTool(
+  'get_tms_storage_overview',
+  {
+    description: `Get Time Machine storage consumption overview across clusters and object stores.
+
+    Provides storage metrics for all Time Machines grouped by cluster or top Time Machines by storage consumption.
+
+    **Parameters:**
+    - **viewType** (optional): View type for grouping - TOPTMS (top Time Machines) or CLUSTERS (default, group by cluster)
+
+    **Use Cases:**
+    - Compare storage consumption across different Time Machines
+    - Identify which Time Machines consume the most storage
+    - Plan SLA and backup policies based on storage consumption
+    - Monitor storage trends for each Time Machine
+
+    **Response includes:**
+    - Time Machine name and ID
+    - Total snapshots storage consumption
+    - Log backup storage consumption
+    - Storage distribution by cluster or by top consumers
+    - Associated databases count and their protection status
+
+    **API:** GET /storage/tms/overview
+    `,
+    inputSchema: {
+      viewType: z.enum(['TOPTMS', 'CLUSTERS']).describe('View type for grouping storage metrics - TOPTMS for top Time Machines, CLUSTERS (default) for cluster grouping').default('CLUSTERS')
+    },
+    annotations: { readOnlyHint: true, openWorldHint: true }
+  },
+  makeToolHandler(handleGetTimeMachineStorageOverview)
+);
+
+server.registerTool(
+  'get_tms_consumption',
+  {
+    description: `Get detailed Time Machine storage consumption breakdown for snapshots and log backups.
+
+    Shows storage usage by backup type and cluster/object store distribution.
+
+    **Parameters:**
+    - **timeMachineId** (required): The Time Machine ID (get from list_time_machines)
+
+    **Use Cases:**
+    - Analyze snapshot vs log backup storage usage
+    - Identify cost optimization opportunities
+    - Plan backup retention policies
+    - Monitor storage growth patterns
+
+    **Response includes:**
+    - Snapshot storage consumption and count
+    - Log backup storage consumption and count
+    - Storage distribution across clusters
+    - Object store usage (if configured)
+    - Retention and expiration details
+
+    **API:** GET /storage/tms/{timeMachineId}/consumption
+    `,
+    inputSchema: {
+      timeMachineId: z.string().describe('The ID of the Time Machine')
+    },
+    annotations: { readOnlyHint: true, openWorldHint: true }
+  },
+  makeToolHandler(handleGetTimeMachineConsumption)
+);
+
+server.registerTool(
+  'get_tms_storage_trend',
+  {
+    description: `Get historical and forecasted storage trend for a Time Machine on a specific cluster.
+
+    Provides trend analysis for capacity planning and growth forecasting.
+
+    **Parameters:**
+    - **timeMachineId** (required): The Time Machine ID
+    - **clusterId** (required): The cluster ID hosting the Time Machine
+    - **trendEntity** (optional): Metric type - SNAPSHOT (default) or LOG_BACKUP
+    - **limitDays** (optional): Number of days for historical data (default: 30, min: 15 for future forecasts)
+
+    **Use Cases:**
+    - Forecast storage capacity needs
+    - Identify rapid storage growth
+    - Plan storage expansion timeline
+    - Compare snapshot vs log backup growth rates
+
+    **Response includes:**
+    - Historical storage usage data points (30 days default)
+    - Future trend forecast (if limit >= 15 days)
+    - Growth rate and trajectory
+    - Projected storage needs
+    - Anomalies and spikes in consumption
+
+    **API:** GET /storage/tms/{tmId}/clusters/{clusterId}/trend
+    `,
+    inputSchema: {
+      timeMachineId: z.string().describe('The ID of the Time Machine'),
+      clusterId: z.string().describe('The ID of the cluster'),
+      trendEntity: z.enum(['SNAPSHOT', 'LOG_BACKUP']).describe('Entity type to trend (SNAPSHOT or LOG_BACKUP)').default('SNAPSHOT'),
+      limitDays: z.number().describe('Number of days for historical data (minimum 15 for future trends)').default(30)
+    },
+    annotations: { readOnlyHint: true, openWorldHint: true }
+  },
+  makeToolHandler(handleGetTimeMachineStorageTrend)
+);
+
+server.registerTool(
+  'get_cluster_storage_trend',
+  {
+    description: `Get historical and forecasted storage trend for all Time Machines on a cluster.
+
+    Provides cluster-wide storage trend analysis for capacity planning.
+
+    **Parameters:**
+    - **clusterId** (required): The cluster ID
+    - **limitDays** (optional): Number of days for historical data (default: 30, min: 15 for future forecasts)
+
+    **Use Cases:**
+    - Monitor cluster-wide storage consumption trends
+    - Plan storage expansion for entire cluster
+    - Identify which clusters have highest storage growth
+    - Forecast when cluster storage will be full
+
+    **Response includes:**
+    - Historical storage usage for all Time Machines on cluster
+    - Aggregated storage trend
+    - Future projection and growth rate
+    - Breakdown by Time Machine (optional)
+    - Peak and average consumption metrics
+
+    **API:** GET /storage/clusters/{clusterId}/trend
+    `,
+    inputSchema: {
+      clusterId: z.string().describe('The ID of the cluster'),
+      limitDays: z.number().describe('Number of days for historical data (minimum 15 for future trends)').default(30)
+    },
+    annotations: { readOnlyHint: true, openWorldHint: true }
+  },
+  makeToolHandler(handleGetClusterStorageTrend)
+);
+
+server.registerTool(
+  'get_source_storage_trend',
+  {
+    description: `Get historical and forecasted storage trend for a specific source (database).
+
+    Provides per-database storage growth analysis.
+
+    **Parameters:**
+    - **sourceId** (required): The source (database) ID
+    - **limitDays** (optional): Number of days for historical data (default: 30, min: 15 for future trends)
+
+    **Use Cases:**
+    - Monitor individual database storage growth
+    - Identify databases with rapid growth
+    - Plan backup strategies per database
+    - Chargeback analysis by database
+    - Identify candidates for archival or cleanup
+
+    **Response includes:**
+    - Historical storage usage (snapshots and log backups)
+    - Growth trend and rate
+    - Future capacity forecast
+    - Peak usage metrics
+    - Cleanup recommendations (if available)
+
+    **API:** GET /storage/sources/{sourceId}/trend
+    `,
+    inputSchema: {
+      sourceId: z.string().describe('The ID of the source (database)'),
+      limitDays: z.number().describe('Number of days for historical data (minimum 15 for future trends)').default(30)
+    },
+    annotations: { readOnlyHint: true, openWorldHint: true }
+  },
+  makeToolHandler(handleGetSourceStorageTrend)
+);
+
+server.registerTool(
+  'get_clone_storage_trend',
+  {
+    description: `Get historical and forecasted storage trend for a specific clone.
+
+    Provides clone-specific storage growth analysis for lifecycle management.
+
+    **Parameters:**
+    - **cloneId** (required): The clone ID
+    - **limitDays** (optional): Number of days for historical data (default: 30, min: 15 for future trends)
+
+    **Use Cases:**
+    - Track clone storage consumption over time
+    - Identify expired/unused clones consuming storage
+    - Plan clone refresh or deletion
+    - Monitor short-lived vs persistent clones
+    - Cost allocation for temporary test environments
+
+    **Response includes:**
+    - Clone storage usage history
+    - Current storage size
+    - Growth since clone creation
+    - Estimated lifecycle storage costs
+    - Recommendations for cleanup or refresh
+
+    **API:** GET /storage/clones/{cloneId}/trend
+    `,
+    inputSchema: {
+      cloneId: z.string().describe('The ID of the clone'),
+      limitDays: z.number().describe('Number of days for historical data (minimum 15 for future trends)').default(30)
+    },
+    annotations: { readOnlyHint: true, openWorldHint: true }
+  },
+  makeToolHandler(handleGetCloneStorageTrend)
+);
+
+///////////////////////////////////
+// Time Machine Management (migrated to native Zod schemas)
+///////////////////////////////////
+server.registerTool(
+  'list_time_machines',
+  {
+    description: `Get list of all time machines. Returns a summarized list of time machines with key fields only.
+
+**Returned fields:**
+- id, name, description, databaseId, logDriveId, type, status, slaId, scheduleId, ownerId, dateCreated, dateModified, properties (array of {ref_id, name, value, secure, description}), zeroSla, slaSet, continuousRecoveryEnabled, snapshotableState
+
+**Advanced Filtering:**
+- Operators: !value (not), =value (exact match), >value/<value/>=value/<=value (comparison — works on numbers, dotted versions, and dates YYYY-MM-DD), *value*/value*/*value (contains/starts with/ends with). Combine values with & (AND) and | (OR) inside a single value.
+- Multiple filters: combine with comma-separated valueType/value pairs (e.g. valueType="status,type", value="READY,CONTINUOUS")
+- You can filter on the number of elements in an array property by using the property name (e.g. valueType="properties", value=">1" for time machines with more than one property)
+- properties.<name> looks up a property by its exact name (case-insensitive) and filters on its value — it is not a wildcard search over property names. Common property name in this environment: CLONE_COUNT. If unsure which property names exist, sample first (see below).
+- tags.<tagName>: filter on the value of a tag assigned to the time machine
+- Examples:
+  - Find all time machines in READY status: valueType="status", value="READY"
+  - Find time machines with more than one property: valueType="properties", value=">1"
+  - Find time machines with more than one clone: valueType="properties.CLONE_COUNT", value=">1"
+  - Find time machines not in CONTINUOUS type: valueType="type", value="!CONTINUOUS"
+  - Find time machines created after 2024-01-01: valueType="dateCreated", value=">2024-01-01"
+- **Unsure of an exact property name or its value format?** Call this tool once with limit=1 to sample a real record's properties array before refining your filter.
+
+**Performance Note:** Always use specific filters to reduce result set size in large environments.
+`,
+    inputSchema: {
+      valueType: z.string().describe('Comma-separated list of attribute names to filter on (e.g. "status", "type", "properties.name")').optional(),
+      value: z.string().describe('Comma-separated list of values corresponding to valueType. Use operators: !value (not), >value/<value (comparison), *value* (contains).').optional(),
+      limit: z.number().describe('Maximum number of results to return (applied after filtering). Omit to return all matching results.').optional(),
+      offset: z.number().describe('Number of results to skip before applying limit (for paging through results). Ignored if limit is not set.').default(0)
+    },
+    annotations: { readOnlyHint: true, openWorldHint: true }
+  },
+  makeToolHandler(handleListTimeMachines)
+);
+
+server.registerTool(
+  'get_time_machine',
+  {
+    description: 'Get full details for a single time machine, identified by ID or name. Use list_time_machines with filters instead when looking at more than one.',
+    inputSchema: {
+      timeMachineId: z.string().describe('Time machine ID or name'),
+      valueType: z.enum(['id', 'name']).describe('Type of identifier').default('id'),
+      detailed: z.boolean().describe('Load entities with entire details').default(false)
+    },
+    annotations: { readOnlyHint: true, openWorldHint: true }
+  },
+  makeToolHandler(handleGetTimeMachine)
+);
+
+server.registerTool(
+  'get_time_machine_capability',
+  {
+    description: 'Get the recovery capability window of a time machine: the range of points in time (and, optionally, health information) a database can currently be restored to. Use before calling restore_database to confirm a target timestamp is reachable.',
+    inputSchema: {
+      timeMachineId: z.string().describe('Time machine ID'),
+      timeZone: z.string().describe('Time zone for timestamps').default('UTC'),
+      loadHealth: z.boolean().describe('Include health information').default(false)
+    },
+    annotations: { readOnlyHint: true, openWorldHint: true }
+  },
+  makeToolHandler(handleGetTimeMachineCapability)
+);
+
+server.registerTool(
+  'pause_time_machine',
+  {
+    description: 'Pause a time machine. When paused, no new snapshots nor log catchup will be taken until it is resumed.',
+    inputSchema: {
+      timeMachineId: z.string().describe('Time machine ID'),
+      forced: z.boolean().describe('Force pause operation').default(false),
+      reason: z.string().describe('Reason for pausing').optional()
+    },
+    annotations: { readOnlyHint: false, destructiveHint: false, idempotentHint: true, openWorldHint: true }
+  },
+  makeToolHandler(handlePauseTimeMachine)
+);
+
+server.registerTool(
+  'resume_time_machine',
+  {
+    description: 'Resume a paused time machine. When resumed, snapshots and log catchup will continue as per the defined schedule and SLA.',
+    inputSchema: {
+      timeMachineId: z.string().describe('Time machine ID'),
+      resetCapability: z.boolean().describe('Reset capability after resume').default(false)
+    },
+    annotations: { readOnlyHint: false, destructiveHint: false, idempotentHint: true, openWorldHint: true }
+  },
+  makeToolHandler(handleResumeTimeMachine)
+);
+
+// update_time_machine is one of the 5 tools whose handler runs its own strict Zod validation
+// (UpdateTimeMachineRequestSchema.safeParse) and returns a structured {status:'validation_error',
+// errors} response instead of failing outright. Per the agreed hybrid rule, its wire-level schema
+// stays fully permissive so McpServer never rejects a partial/invalid call before the handler's
+// own diagnostic path runs. Field shapes mirror UpdateTimeMachineRequestSchema (schemas.ts) for
+// good LLM guidance, but nothing here is required or format-enforced.
+server.registerTool(
+  'update_time_machine',
+  {
+    description: `Update a Time Machine's name, description, SLA, schedule, or tags. Supports resetting specific fields to their default values.
+
+    **Instructions**
+    - Provide the timeMachineId of the Time Machine to update.
+    - You can change any of these four fields: name, description, SLA, schedule, or tags.
+    - To change name or description, also set the corresponding reset<FieldName> parameter to true (e.g., resetName, resetDescription). SLA and schedule are applied automatically when slaId/schedule are provided — no reset flag needed.
+    - If the Time Machine's current SLA is NONE, also provide a schedule: no schedule exists yet in that state, so the API needs one to start taking automated snapshots/logs under the new SLA.
+    - Changing SLA will trigger an operation, changing other settings will be done immediately.
+    - Changing SLA's data-loss risk is directional:
+      - NONE -> an active SLA (e.g. BRASS, GOLD): safe. Existing manual snapshots are kept, and the Time Machine starts taking automated snapshots/logs per the new SLA.
+      - Active SLA -> NONE: triggers an immediate curation that deletes the automated snapshots and transaction logs accumulated under the previous SLA (there is no longer a retention policy to keep them). Manual snapshots are NOT affected, since their lifetime is managed manually, not by the SLA's retention policy.
+      - Warn the user about potential data loss only for the active-SLA -> NONE direction.
+
+    `,
+    inputSchema: {
+      timemachine_id: z.string().describe('The ID of the Time Machine to update').optional(),
+      name: z.string().describe('New name for the Time Machine').optional(),
+      description: z.string().describe('New description for the Time Machine').optional(),
+      slaId: z.string().describe('New SLA ID. Triggers an operation. Only destructive when moving from an active SLA to NONE (deletes automated snapshots/logs, not manual ones) — see tool description for the full directional behavior.').optional(),
+      schedule: z.object({
+        snapshotTimeOfDay: z.object({ hours: z.number().optional(), minutes: z.number().optional(), seconds: z.number().optional() }).optional(),
+        continuousSchedule: z.object({ enabled: z.boolean().optional(), logBackupInterval: z.number().optional(), snapshotsPerDay: z.number().optional() }).optional(),
+        weeklySchedule: z.object({ enabled: z.boolean().optional(), dayOfWeek: z.string().optional() }).optional(),
+        monthlySchedule: z.object({ enabled: z.boolean().optional(), dayOfMonth: z.number().optional() }).optional(),
+        quartelySchedule: z.object({ enabled: z.boolean().optional(), startMonth: z.string().optional(), dayOfMonth: z.number().optional() }).optional(),
+        yearlySchedule: z.object({ enabled: z.boolean().optional(), month: z.string().optional(), dayOfMonth: z.number().optional() }).optional()
+      }).describe('New backup schedule. Required when changing the SLA away from NONE, since no schedule exists yet in that state.').optional(),
+      tags: z.array(z.object({ tagId: z.string().optional(), value: z.string().optional() })).describe('New tags').optional(),
+      scheduleId: z.string().optional(),
+      resetName: z.boolean().describe('Reset name to its default value').optional(),
+      resetDescription: z.boolean().describe('Reset description to its default value').optional(),
+      resetSla: z.boolean().describe('Applied automatically when slaId is provided. Only set this manually to reset the SLA to its default without providing a new slaId.').optional(),
+      resetSchedule: z.boolean().describe('Applied automatically when schedule is provided. Only set this manually to reset the schedule to its default without providing a new schedule.').optional()
+    },
+    // destructiveHint stays true: the tool-level hint is coarse-grained and can't express that only
+    // the active-SLA -> NONE direction actually deletes data (see description for the full picture).
+    annotations: { readOnlyHint: false, destructiveHint: true, idempotentHint: true, openWorldHint: true }
+  },
+  makeToolHandler(handleUpdateTimeMachine)
+);
+
+server.registerTool(
+  'add_authorized_server',
+  {
+    description: `Add authorized database servers to a Time Machine. This allows the servers to be used for hosting clones created by the Time Machine.
+
+    **Requirements:**
+    - The database servers must be of the same type as the Time Machine's database (e.g., PostgreSQL, Oracle).
+    - The database engine version on the servers must be compatible with the Time Machine's database version.
+    - The database servers must be on the same Nutanix cluster as the Time Machine, unless the Time Machine has been granted access to another cluster.
+    - The database servers must be in READY status.
+    - The database servers must not already be authorized for the Time Machine.
+
+    **Parameters:**
+    - **timeMachineId**: The ID of the Time Machine.
+    - **dbserverIds**: An array of database server IDs to authorize.
+
+    **Example:**
+    {
+      "timeMachineId": "123e4567-e89b-12d3-a456-426614174000",
+      "dbserverIds": ["ac1b1206-7e02-4bc0-b93d-8939d3ae4f8d", "6c171206-ae92-4b1a-113d-a1b9d3ae4123"]
+    }
+    `,
+    inputSchema: {
+      timeMachineId: z.string().describe('The ID of the Time Machine.'),
+      dbserverIds: z.array(z.string()).min(1).describe('An array of database server IDs to authorize.')
+    },
+    // idempotentHint unconfirmed: behavior of a second call with the same dbserverIds was not verified against a live NDB instance.
+    annotations: { readOnlyHint: false, destructiveHint: false, idempotentHint: true, openWorldHint: true }
+  },
+  makeToolHandler(handleAddAuthorizedServer)
+);
+
+server.registerTool(
+  'get_authorized_server',
+  {
+    description: `Retrieve a list of all database servers currently authorized for a given Time Machine. These servers can be used to host clones created by the Time Machine.
+
+    **Parameters:**
+    - **timeMachineId**: The ID of the Time Machine.
+    - **usable**: Whether to include only usable servers (default: false).
+
+    **Example:**
+    {
+      "timeMachineId": "123e4567-e89b-12d3-a456-426614174000",
+      "usable": true
+    }
+    `,
+    inputSchema: {
+      timeMachineId: z.string().describe('The ID of the Time Machine.'),
+      usable: z.boolean().describe('Whether to include only usable servers (default: false).').default(false)
+    },
+    annotations: { readOnlyHint: true, openWorldHint: true }
+  },
+  makeToolHandler(handleGetAuthorizedServer)
+);
+
+server.registerTool(
+  'get_time_machine_access',
+  {
+    description: 'List all Nutanix clusters that have access to a specific Time Machine, alongside their SLA policies.',
+    inputSchema: {
+      timeMachineId: z.string().describe('The ID of the Time Machine.')
+    },
+    annotations: { readOnlyHint: true, openWorldHint: true }
+  },
+  makeToolHandler(handleGetTimeMachineAccess)
+);
+
+server.registerTool(
+  'grant_time_machine_access',
+  {
+    description: `
+    Grant access to a time machine to another Nutanix cluster, using a specified SLA policy for that cluster. That SLA can't be higher than the SLA of the source time machine.
+    For instance, if the source time machine has a Bronze SLA, you can't use Silver or Gold for the target cluster.
+    If slaId is not provided, suggest using the same SLA as the source time machine.
+    `,
+    inputSchema: {
+      timeMachineId: z.string().describe('The ID of the Time Machine.'),
+      nxClusterId: z.string().describe('The ID of the target Nutanix cluster.'),
+      slaId: z.string().describe('SLA policy ID for the target cluster. If not provided, the same SLA as the source will be used.')
+    },
+    // idempotentHint unconfirmed: behavior of a second call granting the same cluster access was not verified against a live NDB instance.
+    annotations: { readOnlyHint: false, destructiveHint: false, idempotentHint: true, openWorldHint: true }
+  },
+  makeToolHandler(handleGrantTimeMachineAccess)
+);
+
+server.registerTool(
+  'get_tms_health_summary',
+  {
+    description: `Get an overview of the Data Protection status across all Time Machines.
+
+    Retrieves a summary of protected and unprotected databases managed by NDB. This includes details on how many protected databases are in a critical state due to failed scheduled backups.
+
+    **Use Cases:**
+    - Monitor overall data protection status
+    - Identify protected vs unprotected databases
+    - Identify critical Time Machines with failed backups
+    - Dashboard reporting of backup health
+
+    **Response includes:**
+    - Total number of protected databases
+    - Total number of unprotected databases
+    - Count of databases in critical state (failed scheduled backups)
+    - Overall protection status summary
+
+    **API:** GET /tms/health/summary
+    `,
+    inputSchema: {},
+    annotations: { readOnlyHint: true, openWorldHint: true }
+  },
+  makeToolHandler(handleGetTmsHealthSummary)
+);
+
+server.registerTool(
+  'get_backup_health',
+  {
+    description: `Get synthetic backup health information for a specific Time Machine across all clusters.
+
+    Provides a comprehensive view of the backup health status for a Time Machine, including health metrics for each cluster where the Time Machine is available.
+
+    **Parameters:**
+    - **timeMachineId** (required): The ID of the Time Machine to check backup health for
+
+    **Use Cases:**
+    - Monitor backup health for a specific Time Machine
+    - Check backup status across clusters for a Time Machine
+    - Identify Time Machines with backup issues per cluster
+    - Verify data protection status before critical operations
+
+    **Response includes:**
+    - Overall Time Machine backup health status
+    - Per-cluster backup health information
+    - Last backup timestamp and status for each cluster
+    - Any health alerts or warnings
+
+    **API:** GET /tms/{timeMachineId}/backup-health
+    `,
+    inputSchema: {
+      timeMachineId: z.string().describe('The ID of the Time Machine to get backup health information for')
+    },
+    annotations: { readOnlyHint: true, openWorldHint: true }
+  },
+  makeToolHandler(handleGetBackupHealth)
+);
+
+///////////////////////////////////
+// Snapshot Management (migrated to native Zod schemas)
+///////////////////////////////////
+server.registerTool(
+  'list_snapshots',
+  {
+    description: `Get a list of snapshots, optionally filtered by database, time machine, type, or status. Use get_snapshot for full details on a single snapshot.
+
+    **Filtering:** valueType/value accepts a comma-separated list of fields, mixing two kinds of filters transparently — you don't need to pick one:
+    - **Native API filters** (sent to NDB directly, kebab-case): type, status, protection-domain-id, database-node, snapshot-id, time-machine, latest
+    - **Local filters** (applied after fetching, camelCase, support the full operator set): id, name, description, ownerId, dateCreated, dateModified, queryCount, snapshotId, snapshotUuid, protectionDomainId, timeMachineId, databaseNodeId, appInfoVersion, snapshotTimeStamp, snapshotSize, fromTimeStamp, toTimeStamp, tags.<tagName>
+    - Operators (local filters only): !value (not), =value (exact match), >value/<value/>=value/<=value (comparison — works on numbers and dates YYYY-MM-DD), *value*/value*/*value (contains/starts with/ends with). Combine values with & (AND) and | (OR) inside a single value.
+    - Example: snapshots created after a date, in a given time machine: valueType="time-machine,dateCreated", value="<timeMachineId>,>2025-06-01"
+    - **Unsure of an exact field name or its value format?** Call this tool once with limit=1 to sample a real record before refining your filter.
+    `,
+    inputSchema: {
+      valueType: z.string().describe('Comma-separated list of attribute names to filter on. See tool description for the full list of native and local filter keys (e.g. "status", "time-machine,dateCreated").').optional(),
+      value: z.string().describe('Comma-separated list of values corresponding to valueType. Local filters support operators: !value, =value, >value/<value/>=value/<=value, *value*.').optional(),
+      databaseIds: z.string().describe('Comma-separated database IDs').optional(),
+      limit: z.number().describe('Maximum number of results to return (applied after filtering). Omit to return all matching results.').optional(),
+      offset: z.number().describe('Number of results to skip before applying limit (for paging through results). Ignored if limit is not set.').default(0)
+    },
+    annotations: { readOnlyHint: true, openWorldHint: true }
+  },
+  makeToolHandler(handleListSnapshots)
+);
+
+server.registerTool(
+  'get_snapshot',
+  {
+    description: 'Get full details for a single snapshot by ID. Use list_snapshots with filters instead when looking at more than one.',
+    inputSchema: {
+      snapshotId: z.string().describe('Snapshot ID'),
+      timeZone: z.string().describe('Time zone for timestamps').default('UTC')
+    },
+    annotations: { readOnlyHint: true, openWorldHint: true }
+  },
+  makeToolHandler(handleGetSnapshot)
+);
+
+server.registerTool(
+  'take_snapshot',
+  {
+    description: 'Trigger an on-demand snapshot of a time machine outside its regular schedule. Each call creates a new, independent snapshot — repeated calls are not idempotent.',
+    inputSchema: {
+      timeMachineId: z.string().describe('Time machine ID'),
+      name: z.string().describe('Snapshot name').optional(),
+      expireInDays: z.number().describe('Snapshot expiry in days').optional()
+    },
+    annotations: { readOnlyHint: false, destructiveHint: false, idempotentHint: false, openWorldHint: true }
+  },
+  makeToolHandler(handleTakeSnapshot)
+);
+
+server.registerTool(
+  'delete_snapshot',
+  {
+    description: `Delete a snapshot.
+
+    **Parameter: requiresUserValidation**
+    - Default: true (requires explicit user validation)
+    - While true, returns the operation details for review instead of executing
+    - Must be explicitly set to false, after user confirmation, to actually delete the snapshot`,
+    inputSchema: {
+      snapshotId: z.string().describe('Snapshot ID'),
+      requiresUserValidation: z.boolean().describe('When true (default), returns the operation details for review instead of executing. Must be explicitly set to false, after user confirmation, to actually delete the snapshot.').default(true)
+    },
+    annotations: { readOnlyHint: false, destructiveHint: true, idempotentHint: true, openWorldHint: true }
+  },
+  makeToolHandler(handleDeleteSnapshot)
+);
+
+server.registerTool(
+  'replicate_snapshot',
+  {
+    description: 'Replicate a snapshot to one or more Nutanix clusters for distributed data protection and disaster recovery',
+    inputSchema: {
+      timeMachineId: z.string().describe('Time Machine ID containing the snapshot'),
+      snapshotId: z.string().describe('Snapshot ID to replicate'),
+      nxClusterIds: z.array(z.string()).describe('Array of Nutanix cluster IDs where snapshot should be replicated')
+    },
+    // idempotentHint unconfirmed: behavior of a second call replicating the same snapshot was not verified against a live NDB instance.
+    annotations: { readOnlyHint: false, destructiveHint: false, idempotentHint: false, openWorldHint: true }
+  },
+  makeToolHandler(handleReplicateSnapshot)
+);
+
+///////////////////////////////////
+// Database Server Management (migrated to native Zod schemas)
+///////////////////////////////////
+server.registerTool(
+  'list_dbservers',
+  {
+    description: `Get all database servers. loadDatabases and loadClones independently control two separate, non-overlapping result fields: loadDatabases=true populates a "databases" array with the original (non-clone) databases hosted on each server; loadClones=true populates a separate "clones" array with the clone databases hosted on each server. Neither implies the other, and they are never merged — a server can host both, either, or neither.
+
+    **If the request is ambiguous about scope (originals only, clones only, or both — e.g. "databases on this cluster", "what's running on this server") and it matters for the answer, ask the user to confirm before querying with only one of loadDatabases/loadClones true.** Defaulting silently to originals-only (or clones-only) can produce an incomplete answer the user has no way to notice.
+
+    Filtering is done using valueType and value fields, which are used to filter the response sent by the NDB API, for flexible filtering.
+
+    **Available Filters (valueType/value pairs):**
+    - **name**: name of the dbserver VM
+    - **description**: description of the dbserver
+    - **ipAddresses**: array of IP addresses (partial match supported)
+    - **fqdns**: array of FQDNs (partial match supported)
+    - **status**: Operational status (UP=DbServer VM is up and running, DOWN=DbServer VM is down, PROVISIONING=in progress, FAILED=error state)
+    - **nxClusterId**: Nutanix cluster ID
+    - **databaseType**: type of the database engine (postgres_database, oracle_database, etc.)
+    - **dbserverClusterId**: ID of the logical cluster
+    - **databases**: number of original databases (requires loadDatabases=true; use valueType = "databases" and value = ">0" for dbservers with at least one)
+    - **databases.<property>**: filter on a property of at least one original database (e.g. databases.status, etc.). Requires loadDatabases=true. Does NOT include clones — use clones.<property> for those. The nested entries do NOT include their engine/software properties (no version here) — use properties.<name> below for the dbserver's own engine version.
+    - **clones**: number of clones (requires loadClones=true; same operators as databases above)
+    - **clones.<property>**: filter on a property of at least one clone (e.g. clones.status). Requires loadClones=true.
+    - **properties.<name>**: filter on one of the dbserver's own name/value properties, e.g. properties.application_version for the database engine version (e.g. "15.6" for PostgreSQL), properties.os_version, properties.software_home. Unlike databases.status above, this is always populated regardless of loadDatabases/loadClones.
+    - **tags.<tagName>**: filter on the value of a tag assigned to the dbserver
+
+    Examples:
+    - To filter by dbserver engine type: valueType = "type", value = "postgres_database"
+    - To filter by status not READY: valueType = "status", value = "!READY"
+    - To filter by name containing 'prod': valueType = "name", value = "*prod*"
+    - To get dbservers with at least one original database: valueType = "databases", value = ">0" (with loadDatabases=true)
+    - To get dbservers with exactly one original database: valueType = "databases", value = "=1" (with loadDatabases=true)
+    - To get dbservers with at least one original database in status READY: valueType = "databases.status", value = "READY" (with loadDatabases=true)
+    - To get dbservers hosting at least one clone: valueType = "clones", value = ">0" (with loadClones=true)
+    - To find PostgreSQL dbservers running engine version 15 or higher: valueType = "databaseType,properties.application_version", value = "postgres_database,>=15" (properties is always populated, no load flag needed)
+
+    Hints:
+    - You can combine any number of attributes in valueType and value to filter the results. Always try to use the most specific attributes first to reduce the result set.
+    - Operators: !value (not), =value (exact match), >value/<value/>=value/<=value (comparison — works on numbers, dotted versions like 15.10, and dates YYYY-MM-DD), *value*/value*/*value (contains/starts with/ends with). Combine values with & (AND) and | (OR) inside a single value, e.g. value="UP|DOWN&!PROVISIONING".
+    - Set loadDatabases and/or loadClones to false to avoid loading and returning the corresponding array in the result — the flag you don't set stays absent from the response entirely, it does not default to an empty array with a different meaning.
+    - Use list_dbservers with loadDatabases (and/or loadClones) set to true if the request asks for databases or clones on a specific cluster. list_databases does not provide information about the dbserver, only the (original, non-clone) databases themselves — use list_clones for clones.
+    - Once you have databases scoped to a cluster/dbserver this way, do not also call list_databases for the same request "to be safe" — it has no cluster filtering and would just return a subset of the same databases without the scoping context you already have. The nested database entries here lack databaseStatus, eraCreated, placeholder and per-database detailed properties (engine version is already available at the dbserver level via properties.application_version, not per database) — only fall back to list_databases if the request specifically needs one of those missing fields, and then filter it down to the already-known database IDs rather than re-fetching everything.
+    - For advanced filtering on nested entries, use valueType like "databases.status" or "clones.status" and the corresponding value.
+    - ** Always use available filters ** to reduce the result set, as the NDB API can return a large number of databases, especially in large environments. This will help you find the specific database you are looking for quickly.
+    - You can combine multiple filters in the same query to narrow down the results, such as filtering by type and status at the same time.
+    - **Unsure of an exact property name or its value format (e.g. which engine version string to expect)?** Call this tool once with limit=1 and a filter like databaseType to sample a real dbserver's properties array before refining your filter, rather than guessing a field name.
+
+
+    `,
+    inputSchema: {
+      valueType: z.string().describe('Comma-separated list of attribute names to filter on (e.g. "type", "type,status")').optional(),
+      value: z.string().describe('Comma-separated list of values corresponding to valueType (e.g. "postgres_engine", "postgres_engine,!READY")').optional(),
+      loadDatabases: z.boolean().describe('Populate a "databases" field with the original (non-clone) databases hosted on each server. Independent of loadClones — set both to true to get both.').default(false),
+      loadClones: z.boolean().describe('Populate a "clones" field with the clone databases hosted on each server. Independent of loadDatabases — set both to true to get both.').default(false),
+      limit: z.number().describe('Maximum number of results to return (applied after filtering). Omit to return all matching results.').optional(),
+      offset: z.number().describe('Number of results to skip before applying limit (for paging through results). Ignored if limit is not set.').default(0)
+    },
+    annotations: { readOnlyHint: true, openWorldHint: true }
+  },
+  makeToolHandler(handleListDbservers)
+);
+
+server.registerTool(
+  'get_dbserver',
+  {
+    description: 'Get full details for a single database server, identified by ID, IP, name, FQDN, or cluster identifier. Use list_dbservers with filters instead when looking at more than one server. loadDatabases and loadClones are independent: they populate separate "databases" (originals) and "clones" fields, never merged — a server can host both, either, or neither. If the request is ambiguous about scope (originals only, clones only, or both) and it matters for the answer, ask the user before defaulting to one.',
+    inputSchema: {
+      dbserverId: z.string().describe('Database server ID or other identifier'),
+      valueType: z.enum(['id', 'ip', 'name', 'vm-cluster-name', 'vm-cluster-uuid', 'dbserver-cluster-id', 'nx-cluster-id', 'fqdn']).describe('Type of identifier').default('id'),
+      loadDatabases: z.boolean().describe('Populate a "databases" field with the original (non-clone) databases hosted on this server. Independent of loadClones.').default(false),
+      loadClones: z.boolean().describe('Populate a "clones" field with the clone databases hosted on this server. Independent of loadDatabases.').default(false)
+    },
+    annotations: { readOnlyHint: true, openWorldHint: true }
+  },
+  makeToolHandler(handleGetDbserver)
+);
+
+// create_dbserver is one of the 5 tools whose handler runs its own strict Zod validation
+// (validateAndCollectMissingParams / CreateDbserverRequestSchema.safeParse) and returns a
+// structured {status:'validation_required'|'validation_error', ...} response instead of failing
+// outright — it also fetches the engine type dynamically from timeMachineId/softwareProfileId
+// before knowing what's required. Per the agreed hybrid rule, its wire-level schema stays fully
+// permissive (mirrors CreateDbserverRequestSchema's field shapes for LLM guidance, enforces
+// nothing, including `name` which tools.ts previously advertised as required but never enforced)
+// so McpServer never intercepts a partial/invalid call before the handler's own diagnostic path
+// runs.
+server.registerTool(
+  'create_dbserver',
+  {
+    description: `Create a new database server VM on a Nutanix cluster, without the database with intelligent parameter validation and guided configuration.
+    This tool provisions a VM with the specified configurations, including compute, network, and software profiles.
+    It can then be used to host one or more databases, as a provisioning or clone target
+
+    **Key Features:**
+    - Advanced parameter validation system providing:
+        - Core configuration validation (name, cluster, etc.)
+        - Infrastructure parameter validation (profiles, resources)
+        - Engine-specific parameter validation with requirements
+        - Detailed validation feedback for each parameter type
+    - Support for both standalone and clustered deployments (for supported engines, e.g. Oracle RAC, and SQL Server Always On or FCI. It is not possible to deploy PostgreSQL clusters with this tool, use provision_database instead)
+
+    **Parameter: requiresUserValidation**
+    - Default: true (requires explicit user validation)
+    - Set to false ONLY after user has explicitly approved ALL parameters
+    - Forces a pause for user confirmation when true
+    - Prevents accidental server creation without review
+    - Must be explicitly set to false to proceed with creation
+
+    **Hints**
+    - Provide only essential parameters like name, software profile or time machine - other parameters will be suggested
+    - Either a Software Profile or a Time Machine should be provided to create the DB VM.
+    - Only create_dbserver tool allows to create a DB VM from a Time Machine.
+    `,
+    inputSchema: {
+      databaseType: z.enum(['oracle_database', 'postgres_database', 'sqlserver_database', 'mariadb_database', 'mysql_database', 'mongodb_database', 'saphana_database']).optional(),
+      name: z.string().optional(),
+      nxClusterId: z.string().optional(),
+      softwareProfileId: z.string().optional(),
+      softwareProfileVersionId: z.string().optional(),
+      timeMachineId: z.string().optional(),
+      snapshotId: z.string().optional(),
+      latestSnapshot: z.boolean().optional(),
+      computeProfileId: z.string().optional(),
+      networkProfileId: z.string().optional(),
+      newDbServerTimeZone: z.string().optional(),
+      actionArguments: z.array(z.object({
+        name: z.string().optional(),
+        value: z.union([z.string(), z.number(), z.boolean()]).optional()
+      })).optional(),
+      requiresUserValidation: z.boolean().optional()
+    },
+    // readOnlyHint reflects the worst case: until requiresUserValidation is set to false, this tool only performs GET reads and returns suggestions.
+    annotations: { readOnlyHint: false, destructiveHint: false, idempotentHint: false, openWorldHint: true }
+  },
+  makeToolHandler(handleCreateDbserver)
+);
+
+server.registerTool(
+  'register_dbserver',
+  {
+    description: 'Register an existing (brownfield) database server VM with NDB so it can be used as a provisioning or clone target. The VM itself is left untouched; only NDB management metadata is created. Use create_dbserver instead to provision a brand new VM.',
+    inputSchema: {
+      vmIp: z.string().describe('IP address of the database server VM'),
+      nxClusterUuid: z.string().describe('Nutanix cluster UUID'),
+      databaseType: z.enum(['oracle_database', 'postgres_database', 'sqlserver_database', 'mariadb_database', 'mysql_database', 'mongodb_database']),
+      username: z.string().describe('Username for VM access'),
+      password: z.string().describe('Password for VM access'),
+      actionArguments: z.array(z.object({
+        name: z.string().optional(),
+        value: z.string().optional()
+      })).describe('Additional configuration arguments').optional()
+    },
+    annotations: { readOnlyHint: false, destructiveHint: false, idempotentHint: false, openWorldHint: true }
+  },
+  makeToolHandler(handleRegisterDbserver)
+);
+
+server.registerTool(
+  'update_dbserver',
+  {
+    description: `Update database server description or tags with precise control over which fields are updated.
+
+    **Key Features:**
+    - Update database server description and/or tags
+
+    **Parameters:**
+    - **dbserverId** (required): Database server ID
+    - **description** (optional): New database server description
+    - **tags** (optional): Array of tags with tagId and value properties
+
+    **Returned Fields:**
+    - Full updated database server object with all properties
+
+    **Use Cases:**
+    - Update database server description to reflect current purpose
+    - Add or modify tags for better organization
+
+    **Important Notes:**
+    - Tags array replaces the existing tag list entirely (full PUT, no merge) — include every tag that should remain assigned, not just the ones being added or changed
+    - Tags must exist in NDB before they can be assigned to database servers
+    `,
+    inputSchema: {
+      dbserverId: z.string().describe('Database server ID'),
+      description: z.string().describe('New database server description').optional(),
+      tags: z.array(z.object({
+        tagId: z.string().describe('Tag ID'),
+        value: z.string().describe('Tag value')
+      })).describe('Database server tags — replaces the existing tag list entirely').optional()
+    },
+    annotations: { readOnlyHint: false, destructiveHint: true, idempotentHint: true, openWorldHint: true }
+  },
+  makeToolHandler(handleUpdateDbserver)
+);
+
+server.registerTool(
+  'delete_dbserver',
+  {
+    description: `Deregister a database server from NDB, either by unregistering it (metadata only, VM untouched) or by physically deleting the VM and its storage. delete and remove are mutually exclusive.
+
+    **Parameters:**
+    - delete: If true, physically deletes the dbserver VM and its associated storage from the infrastructure. Mutually exclusive with remove.
+    - remove: If true, unregisters the dbserver from NDB only (removes NDB metadata/management); the VM itself is left running untouched. Mutually exclusive with delete.
+
+    **Behavior:**
+    - Always sets softRemove to false (no soft removal).
+    - Always sets deleteVgs and deleteVmSnapshots to true.
+
+    **API:** DELETE /dbservers/{dbserverId}
+
+    **Parameter: requiresUserValidation**
+    - Default: true (requires explicit user validation)
+    - While true, returns the operation details for review instead of executing
+    - Must be explicitly set to false, after user confirmation, to actually deregister the dbserver`,
+    // Not a z.object().superRefine() here: this SDK version's normalizeObjectSchema only
+    // recognizes plain ZodObject for inputSchema, so a ZodEffects wrapper (what .superRefine()
+    // produces) silently blanks the advertised JSON schema in tools/list (falls back to
+    // EMPTY_OBJECT_JSON_SCHEMA) even though runtime validation itself still works. Upstream bug:
+    // https://github.com/modelcontextprotocol/typescript-sdk/issues/2145 (open as of SDK 1.29.0).
+    // The delete/remove mutual-exclusivity check stays in handleDeleteDbserver, unchanged; once
+    // the SDK issue is fixed, it could move into the schema instead.
+    inputSchema: {
+      dbserverId: z.string().describe('ID of the Database Server to deregister.'),
+      delete: z.boolean().describe('If true, physically deletes the dbserver VM and its associated storage from the infrastructure. Mutually exclusive with remove.').default(false),
+      remove: z.boolean().describe('If true, unregisters the dbserver from NDB only; the VM is left running untouched. Mutually exclusive with delete.').default(false),
+      requiresUserValidation: z.boolean().describe('When true (default), returns the operation details for review instead of executing. Must be explicitly set to false, after user confirmation, to actually deregister the dbserver.').default(true)
+    },
+    annotations: { readOnlyHint: false, destructiveHint: true, idempotentHint: true, openWorldHint: true }
+  },
+  makeToolHandler(handleDeleteDbserver)
+);
+
+///////////////////////////////////
+// Clone Management (migrated to native Zod schemas)
+///////////////////////////////////
+server.registerTool(
+  'list_clones',
+  {
+    description: `Get all database clones. Filtering is done using valueType and value fields, which are used to filter the response sent by the NDB API, for flexible filtering.
+    You can filter by any of the following attribute names available in the clone object:
+    - id: clone id, string
+    - name: name of the clone, string
+    - description: description of the clone, string
+    - ownerId: Id of the user who created the clone, string
+    - dateCreated: date when the clone was created
+    - dateModified: date when the clone was last modified
+    - databaseName: name of the source database, string
+    - type: type of the database engine (postgres_engine, oracle_engine, etc.)
+    - status: current status of the clone (e.g. "READY", etc.)
+    - dbserverLogicalClusterId: ID of the logical cluster the clone is running on
+    - timeMachineId: ID of the time machine associated with the clone
+    - parentTimeMachineId: ID of the parent time machine (the time machine the clone was created from)
+    - timeZone: time zone of the clone
+    - tags.<tagName>: filter on the value of a tag assigned to the clone
+
+    Note: engine/software version is not included in the clone object; use get_clone with detailed=true, or list_dbservers with properties.application_version, to check the version of the hosting dbserver.
+
+    Examples:
+    - To filter by clone type: valueType = "type", value = "postgres_database"
+    - To filter by type and owner: valueType = "type,ownerId", value = "postgres_database,12345"
+    - To filter by status not READY: valueType = "status", value = "!READY"
+    - To filter by creation date after June 1st, 2025: valueType = "dateCreated", value = ">2025-06-01"
+
+    Hints:
+    - You can combine any number of attributes in valueType and value to filter the results. Always try to use the most specific attributes first to reduce the result set.
+    - Operators: !value (not), =value (exact match), >value/<value/>=value/<=value (comparison — works on numbers, dotted versions, and dates YYYY-MM-DD), *value*/value*/*value (contains/starts with/ends with). Combine values with & (AND) and | (OR) inside a single value.
+    - **Unsure of an exact field name or its value format?** Call this tool once with limit=1 and a broad filter (e.g. type) to sample a real record before refining your filter.
+
+    `,
+    inputSchema: {
+      valueType: z.string().describe('Comma-separated list of attribute names to filter on (e.g. "type", "type,ownerId")').optional(),
+      value: z.string().describe('Comma-separated list of values corresponding to valueType (e.g. "postgres_database", "postgres_database,12345")').optional(),
+      limit: z.number().describe('Maximum number of results to return (applied after filtering). Omit to return all matching results.').optional(),
+      offset: z.number().describe('Number of results to skip before applying limit (for paging through results). Ignored if limit is not set.').default(0)
+    },
+    annotations: { readOnlyHint: true, openWorldHint: true }
+  },
+  makeToolHandler(handleListClones)
+);
+
+server.registerTool(
+  'get_clone',
+  {
+    description: 'Get full details for a single clone, identified by ID, name, or source database name. Use list_clones with filters instead when looking at more than one clone.',
+    inputSchema: {
+      cloneId: z.string().describe('Clone ID, name, or database name'),
+      valueType: z.enum(['id', 'name', 'database-name']).describe('Type of identifier').default('id'),
+      detailed: z.boolean().describe('Load entities with entire details').default(false)
+    },
+    annotations: { readOnlyHint: true, openWorldHint: true }
+  },
+  makeToolHandler(handleGetClone)
+);
+
+// create_clone is one of the 5 tools whose handler runs its own strict Zod validation
+// (validateAndCollectMissingParams / CreateCloneRequestSchema.safeParse) and returns a
+// structured {status:'validation_required'|'validation_error', ...} response instead of failing
+// outright — it also fetches engine-specific parameters dynamically from timeMachineId before
+// knowing what's required. Per the agreed hybrid rule, its wire-level schema stays fully
+// permissive (mirrors CreateCloneRequestSchema's field shapes for LLM guidance, enforces
+// nothing, including `timeMachineId`/`name` which tools.ts previously advertised as required but
+// never enforced) so McpServer never intercepts a partial/invalid call before the handler's own
+// diagnostic path runs.
+server.registerTool(
+  'create_clone',
+  {
+    description: `Create a database clone from a time machine, with options to create a new database server or use an existing one.
+
+    **Workflow:**
+    Call this tool immediately with the parameters already known (timeMachineId, name, createDbserver, and anything else from the request), rather than researching with list_dbservers/list_databases/list_profiles first — the tool discovers and suggests available servers, profiles, and configurations as part of its own response.
+    The tool then returns suggested servers/profiles for review; refine parameters based on user feedback, get explicit user approval of the final configuration, and only then set requiresUserValidation=false to execute.
+
+    **Key features:**
+    - Clone from a specific snapshot, or set latestSnapshot=true to skip picking a snapshotId and use the latest available.
+    - To clone onto an existing server (createDbserver=false), only authorized dbservers can be used — check with get_authorized_server, or grant access first with add_authorized_server.
+    - To clone onto a new server (createDbserver=true), provide the server's configuration.
+
+    **Cluster requirements:**
+    By default, a clone can only be created on the same cluster as its time machine. To target a different cluster: grant access with grant_time_machine_access, wait for the time machine to replicate to that cluster, then create the clone there. Use get_time_machine_access to check which clusters already have access.
+
+    **Minimal start parameters:** timeMachineId, name, createDbserver — everything else is suggested by the tool based on the environment.
+
+    **Parameter: requiresUserValidation**
+    - Default: true. While true, returns suggested parameters for review instead of cloning.
+    - Must be explicitly set to false, after the user has approved every parameter, to actually create the clone.
+
+    **When to use vs other tools:**
+    - Use this tool first for any database cloning — don't research with list_* tools beforehand.
+    - Use create_dbserver only for a database server without a database.
+  `,
+    inputSchema: {
+      name: z.string().optional(),
+      description: z.string().optional(),
+      createDbserver: z.boolean().optional(),
+      clustered: z.boolean().optional(),
+      nxClusterId: z.string().optional(),
+      dbserverId: z.string().optional(),
+      dbserverClusterId: z.string().optional(),
+      dbserverLogicalClusterId: z.string().optional(),
+      timeMachineId: z.string().optional(),
+      snapshotId: z.string().optional(),
+      latestSnapshot: z.boolean().optional(),
+      nodeCount: z.number().optional(),
+      nodes: z.array(z.object({
+        vmName: z.string().optional(),
+        computeProfileId: z.string().optional(),
+        networkProfileId: z.string().optional(),
+        newDbServerTimeZone: z.string().optional(),
+        nxClusterId: z.string().optional(),
+        dbserverId: z.string().optional(),
+        properties: z.array(z.object({
+          name: z.string().optional(),
+          value: z.union([z.string(), z.number(), z.boolean()]).optional()
+        })).optional()
+      })).optional(),
+      tags: z.array(z.object({
+        tagId: z.string().optional(),
+        value: z.string().optional()
+      })).optional(),
+      lcmConfig: z.object({
+        databaseLCMConfig: z.object({
+          expiryDetails: z.object({
+            expiryInDays: z.number().optional(),
+            expiryDateTimezone: z.string().optional()
+          }).optional(),
+          refreshDetails: z.object({
+            refreshInDays: z.number().optional(),
+            refreshTime: z.string().optional(),
+            refreshDateTimezone: z.string().optional()
+          }).optional()
+        }).optional()
+      }).optional(),
+      computeProfileId: z.string().optional(),
+      networkProfileId: z.string().optional(),
+      databaseParameterProfileId: z.string().optional(),
+      actionArguments: z.array(z.object({
+        name: z.string().optional(),
+        value: z.union([z.string(), z.number(), z.boolean()]).optional()
+      })).optional(),
+      requiresUserValidation: z.boolean().optional()
+    },
+    // readOnlyHint reflects the worst case: until requiresUserValidation is set to false, this tool only performs GET reads and returns suggestions.
+    annotations: { readOnlyHint: false, destructiveHint: false, idempotentHint: false, openWorldHint: true }
+  },
+  makeToolHandler(handleCreateClone)
+);
+
+server.registerTool(
+  'refresh_clone',
+  {
+    description: `Refresh a clone with latest data.
+    **Key Features:**
+    - Supports refreshing from a specific snapshot or the latest available snapshot (in that case, no needs to specify snapshotId)
+
+    `,
+    inputSchema: {
+      cloneId: z.string().describe('Clone ID'),
+      snapshotId: z.string().describe('Snapshot ID to refresh from').optional(),
+      latestSnapshot: z.boolean().describe('Use latest available snapshot').default(false)
+    },
+    annotations: { readOnlyHint: false, destructiveHint: true, idempotentHint: false, openWorldHint: true }
+  },
+  makeToolHandler(handleRefreshClone)
+);
+
+server.registerTool(
+  'delete_clone',
+  {
+    description: `Delete a clone
+
+    **Key Features:**
+    - Removes the clone and its associated resources (delete = true)
+    - Can optionally delete the underlying database server (remove = true)
+
+    **Instructions:**
+    - Provide the clone ID and specify whether to delete the database server.
+
+    **Parameter: requiresUserValidation**
+    - Default: true (requires explicit user validation)
+    - While true, returns the operation details for review instead of executing
+    - Must be explicitly set to false, after user confirmation, to actually delete the clone
+    `,
+    inputSchema: {
+      cloneId: z.string().describe('Clone ID'),
+      delete: z.boolean().describe('Delete the clone database').default(false),
+      remove: z.boolean().describe('Remove the database server VM').default(false),
+      requiresUserValidation: z.boolean().describe('When true (default), returns the operation details for review instead of executing. Must be explicitly set to false, after user confirmation, to actually delete the clone.').default(true)
+    },
+    annotations: { readOnlyHint: false, destructiveHint: true, idempotentHint: true, openWorldHint: true }
+  },
+  makeToolHandler(handleDeleteClone)
+);
+
+///////////////////////////////////
+// Database Management (migrated to native Zod schemas)
+///////////////////////////////////
+server.registerTool(
+  'list_databases',
+  {
+    description: `Get all registered and provisioned database instances with comprehensive filtering options. Returns a list of database objects with summarized information including status, type, ownership, etc.
+    The detailed information about each database instance (properties) is not included by default to optimize performance, but can be included by setting the detailed parameter to true.
+    The detailed information can be useful in some cases, for instance if you want to get the database version, the VM ip address, listener port, etc.
+    If not available with the detailed option, use get_database tool to get detailed information about a specific database instance.
+
+    **Best Practices:**
+    - Always use specific filters to get exactly what you need rather than broad queries
+    - Use properties filters (requires detailed=true) for version-specific searches
+    - Combine multiple filters to narrow results efficiently
+
+    **Available Filters (valueType/value pairs):**
+    - **name**: Database instance name in NDB (supports partial matching with *pattern*)
+    - **description**: Database instance description text
+    - **ownerId**: User ID who owns the database instance (use list_users to resolve usernames)
+    - **dateCreated/dateModified**: Date filters (use >YYYY-MM-DD, <YYYY-MM-DD for comparisons)
+    - **clustered**: true/false - whether database instance is clustered
+    - **eraCreated**: true/false - NDB-provisioned (greenfield) vs registered (brownfield)
+    - **databaseName**: Database instance name on the VM (may differ from instance name)
+    - **type**: Database engine type (postgres_database, oracle_database, sqlserver_database, mariadb_database, mysql_database, saphana_database, mongodb_database)
+    - **status**: Operational status (READY=operational, ERA_DAEMON_UNREACHABLE=agent issues, PROVISIONING=in progress, FAILED=error state)
+    - **dbserverLogicalClusterId**: Logical cluster hosting the database
+    - **timeMachineId**: Associated time machine for backups
+    - **properties.version**: Database engine version. Examples:
+      - PostgreSQL: 11, 12, 13, 14, 15, 16 (use >=15.5, >14, etc.)
+      - Oracle: 12c, 19c, 21c (use >12c, <19c, etc.)
+      - SQL Server: 2016, 2017, 2019, 2022 (use >=2019, etc.)
+      Properties are available only if detailed=true.
+
+    **Advanced Filtering:**
+    - Operators: !value (not), =value (exact match), >value/<value/>=value/<=value (comparison — works on numbers, dotted versions like 15.10, and dates YYYY-MM-DD), *value*/value*/*value (contains/starts with/ends with, case-insensitive)
+    - Combine values with & (AND) and | (OR) inside a single value, e.g. value="postgres_database|oracle_database&!READY" = (postgres OR oracle) AND not READY
+    - Nested arrays: tags.<tagName> filters on a tag's value (e.g. valueType="tags.env", value="prod")
+    - Multiple filters: combine with comma-separated valueType/value pairs
+    - Example: Find PostgreSQL production databases: valueType="type,name", value="postgres_database,*prod*"
+    - **Unsure of an exact field/property name or its value format?** Call this tool once with limit=1 and a broad filter (e.g. type) to sample a real record before refining your filter, rather than guessing.
+
+    **Common Use Cases with Examples:**
+    - Find PostgreSQL 15.5+ for development: valueType="type,properties.version", value="postgres_database,>=15.5", detailed=true
+    - Find production databases by naming pattern: valueType="type,name", value="postgres_database,*prod*"
+    - Find problematic databases: valueType="status", value="!READY"
+    - Find databases by specific owner: valueType="ownerId", value="12345"
+    - Find clustered Oracle databases: valueType="type,clustered", value="oracle_database,true"
+
+    **Performance & Efficiency:** Always use specific filters to reduce result set size. Use detailed=true only when you need properties information for filtering or display.
+
+    **Use Cases:**
+    - Find databases by engine type, version or status
+    - Locate databases owned by specific users
+    - Search for databases with naming patterns
+    - Identify problematic databases (non-READY status)
+    - Get overview of database infrastructure
+
+    **Scope vs list_dbservers(loadDatabases=true):** This tool has no cluster/dbserver filtering (only dbserverLogicalClusterId, which is a logical grouping, not the Nutanix cluster / nxClusterId). For databases scoped to a specific cluster or dbserver, use list_dbservers with loadDatabases=true instead — and do not also call this tool afterwards "to be safe": it cannot add cluster context, cannot filter by cluster, and would just return the same databases again without the scoping you already have. Only call both if you specifically need a field list_dbservers' nested database entries don't carry (databaseStatus, eraCreated, placeholder, or per-database properties via detailed=true) — in that case, filter this call down to the specific database IDs already found, rather than re-fetching everything. Use this tool directly (without going through list_dbservers) when the request has no cluster/server angle at all — a global, cross-environment view by engine, owner, name pattern, status, or version.
+    `,
+    inputSchema: {
+      detailed: z.boolean().describe('Load database with details contained in properties like db version, VM ip address, listener port, etc.').default(false),
+      valueType: z.string().describe('Comma-separated list of attribute names to filter on (e.g. "type" for engine type, "type,status" for multiple filters, "name" for database name search)').optional(),
+      value: z.string().describe('Comma-separated list of values corresponding to valueType. Use operators: !value (not), >value/<value (comparison), *value* (contains). Examples: "postgres_database", "READY", "*prod*", "!READY"').optional(),
+      limit: z.number().describe('Maximum number of results to return (applied after filtering). Omit to return all matching results.').optional(),
+      offset: z.number().describe('Number of results to skip before applying limit (for paging through results). Ignored if limit is not set.').default(0)
+    },
+    annotations: { readOnlyHint: true, openWorldHint: true }
+  },
+  makeToolHandler(handleListDatabases)
+);
+
+server.registerTool(
+  'get_database',
+  {
+    description: `Get detailed (not filtered) information for a specific database. Returns comprehensive database details including configuration, status, cluster information, and associated resources.
+
+    **When to Use:**
+    - Get detailed information about a single, specific database
+    - Access database-specific properties not available in list_databases
+    - Retrieve complete infrastructure and configuration details
+    - DO NOT use for multiple databases - use list_databases with filters instead
+
+    **Unique Information Available (not in list_databases):**
+    - Complete database configuration and engine-specific properties
+    - Detailed infrastructure information in databaseNodes array
+    - Associated dbservers collection with full details
+    - Linked databases information with creation details
+    - Complete time machine details (when detailed=true)
+    - Resource utilization and extended metadata
+    - Storage metrics including capacity and usage (when loadMetrics=true)
+
+    **Database Properties (engine-specific):**
+    - Oracle: PDB/CDB configuration, tablespace details, archive settings
+    - PostgreSQL: extensions, shared_preload_libraries, custom parameters
+    - SQL Server: availability groups, backup compression, collation settings
+    - All engines: version specifics, port configurations, data paths
+
+    **Infrastructure Details:**
+    - databaseNodes array: complete VM and cluster information
+    - linkedDatabases array: shows user vs system-created databases (info.created_by)
+    - dbservers collection: hosting infrastructure details
+
+    **Storage Metrics (when loadMetrics=true):**
+    - Storage capacity of the database
+    - Storage currently used by the database
+
+    **Search Options with Examples:**
+    - By ID (most precise): databaseId="a1b2c3d4-...", valueType="id"
+    - By NDB name: databaseId="MyAppDB", valueType="name"
+
+    **Options:**
+    - detailed: Set to true to load complete time machine details and clone counts
+    - loadDbserverCluster: Set to true to include hosting cluster information
+    - loadMetrics: Set to true to include storage capacity and usage metrics
+
+    **Performance Note:**
+    This tool is optimized for single database lookups. For multiple databases, use list_databases with appropriate filters, or list_dbservers with loadDatabases=true for cluster-specific queries.
+    `,
+    inputSchema: {
+      databaseId: z.string().describe('Database identifier - can be NDB database ID, instance name, or internal database name'),
+      valueType: z.enum(['id', 'name']).describe('Type of identifier provided').default('id'),
+      detailed: z.boolean().describe('Load complete entity details including extended metadata and properties').default(false),
+      loadDbserverCluster: z.boolean().describe('Include cluster information for the associated dbserver').default(false),
+      loadMetrics: z.boolean().describe('Load storage metrics including capacity and usage statistics for the database').default(false)
+    },
+    annotations: { readOnlyHint: true, openWorldHint: true }
+  },
+  makeToolHandler(handleGetDatabase)
+);
+
+// provision_database is one of the 5 tools whose handler runs its own strict Zod validation
+// (validateAndCollectMissingParams / ProvisionDatabaseRequestSchema.safeParse) and returns a
+// structured {status:'validation_required'|'validation_error', ...} response instead of failing
+// outright — it also fetches engine-specific parameters dynamically from databaseType before
+// knowing what's required. Per the agreed hybrid rule, its wire-level schema stays fully
+// permissive (mirrors ProvisionDatabaseRequestSchema's field shapes for LLM guidance, enforces
+// nothing, including `databaseType`/`name` which tools.ts previously advertised as required but
+// never enforced) so McpServer never intercepts a partial/invalid call before the handler's own
+// diagnostic path runs.
+server.registerTool(
+  'provision_database',
+  {
+    description: `Provision a new database instance in NDB (greenfield), with an associated time machine for backups and recovery, and optionally a new database server or cluster.
+
+    **Workflow:**
+    Call this tool immediately with the parameters already known (databaseType, name, createDbserver, and anything else from the request), rather than researching with list_dbservers/list_databases/list_profiles/list_slas first — the tool discovers and suggests available servers, profiles, and SLA options as part of its own response. If it's unclear whether a new DB server should be created (createDbserver), ask the user before calling.
+    The tool then returns suggested profiles/servers/SLA options for review; refine parameters based on user feedback, get explicit user approval of the final configuration, and only then set requiresUserValidation=false to execute.
+
+    **Provisioning options:**
+    - Database only, on an existing server (createDbserver=false)
+    - Database + new DB server (createDbserver=true)
+    - Clustered deployments where supported: Oracle RAC, PostgreSQL cluster, SQL Server Always On AG (preferred) or FCI (no patching support), MySQL cluster
+
+    **Minimal start parameters:** databaseType, name, createDbserver — everything else is suggested by the tool based on the environment.
+
+    **Profile types:** Software (engine version, e.g. PostgreSQL 15.5), Compute (CPU/RAM/storage sizing), Network (VLAN/IP), Database Parameter (engine tuning, e.g. shared_buffers). Time machine settings (schedule, SLA) control backup frequency and retention — simpler schedules for development, more frequent backups and longer retention for production; enable continuous backups only if the chosen SLA requires them.
+
+    **Parameter: requiresUserValidation**
+    - Default: true. While true, returns suggested parameters for review instead of provisioning.
+    - Must be explicitly set to false, after the user has approved every parameter, to actually provision.
+
+    **When to use vs other tools:**
+    - Use this tool first for any new (greenfield) database — don't research with list_* tools beforehand.
+    - Use create_dbserver only for a database server without a database.
+    - Use register_database for an existing (brownfield) database.
+
+    **Test mode:** Set testMode=true to return the payload that would be sent to the API without provisioning anything — useful for previewing a request.
+    `,
+    inputSchema: {
+      databaseType: z.enum(['oracle_database', 'postgres_database', 'sqlserver_database', 'mariadb_database', 'mysql_database', 'mongodb_database', 'saphana_database']).optional(),
+      name: z.string().optional(),
+      createDbserver: z.boolean().optional(),
+      clustered: z.boolean().optional(),
+      nodes: z.array(z.object({
+        vmName: z.string().optional(),
+        computeProfileId: z.string().optional(),
+        networkProfileId: z.string().optional(),
+        newDbServerTimeZone: z.string().optional(),
+        nxClusterId: z.string().optional(),
+        dbserverId: z.string().optional(),
+        properties: z.array(z.object({
+          name: z.string().optional(),
+          value: z.union([z.string(), z.number(), z.boolean()]).optional()
+        })).optional()
+      })).optional(),
+      databaseDescription: z.string().optional(),
+      softwareProfileId: z.string().optional(),
+      softwareProfileVersionId: z.string().optional(),
+      computeProfileId: z.string().optional(),
+      networkProfileId: z.string().optional(),
+      dbParameterProfileId: z.string().optional(),
+      newDbServerTimeZone: z.string().optional(),
+      timeMachineInfo: z.object({
+        name: z.string().optional(),
+        description: z.string().optional(),
+        slaId: z.string().optional(),
+        schedule: z.object({
+          snapshotTimeOfDay: z.object({ hours: z.number().optional(), minutes: z.number().optional(), seconds: z.number().optional() }).optional(),
+          continuousSchedule: z.object({ enabled: z.boolean().optional(), logBackupInterval: z.number().optional(), snapshotsPerDay: z.number().optional() }).optional(),
+          weeklySchedule: z.object({ enabled: z.boolean().optional(), dayOfWeek: z.string().optional() }).optional(),
+          monthlySchedule: z.object({ enabled: z.boolean().optional(), dayOfMonth: z.number().optional() }).optional(),
+          quartelySchedule: z.object({ enabled: z.boolean().optional(), startMonth: z.string().optional(), dayOfMonth: z.number().optional() }).optional(),
+          yearlySchedule: z.object({ enabled: z.boolean().optional(), month: z.string().optional(), dayOfMonth: z.number().optional() }).optional()
+        }).optional(),
+        tags: z.array(z.object({ tagId: z.string().optional(), value: z.string().optional() })).optional(),
+        autoTuneLogDrive: z.boolean().optional()
+      }).optional(),
+      actionArguments: z.array(z.object({
+        name: z.string().optional(),
+        value: z.union([z.string(), z.number(), z.boolean()]).optional()
+      })).optional(),
+      nodeCount: z.number().optional(),
+      nxClusterId: z.string().optional(),
+      dbserverId: z.string().optional(),
+      sshPublicKey: z.string().optional(),
+      autoTuneStagingDrive: z.boolean().optional(),
+      requiresUserValidation: z.boolean().optional(),
+      testMode: z.boolean().optional()
+    },
+    // readOnlyHint reflects the worst case: until requiresUserValidation is set to false, this tool only performs GET reads and returns suggestions.
+    annotations: { readOnlyHint: false, destructiveHint: false, idempotentHint: false, openWorldHint: true }
+  },
+  makeToolHandler(handleProvisionDatabase)
+);
+
+server.registerTool(
+  'register_database',
+  {
+    description: 'Register an existing (brownfield) database with NDB so it can be managed, backed up, and cloned going forward. The database and its data are left untouched on the source server; only NDB management metadata is created. Use provision_database instead to create a new database from scratch.',
+    inputSchema: {
+      databaseType: z.string().describe('Database engine type (e.g. postgres_database, oracle_database, etc.)'),
+      databaseName: z.string().describe('Name of the database to register'),
+      vmIp: z.string().describe('IP address of the VM hosting the database'),
+      nxClusterId: z.string().describe('Nutanix cluster ID'),
+      actionArguments: z.array(z.object({
+        name: z.string().optional(),
+        value: z.string().optional()
+      })).describe('Database-specific configuration arguments').optional()
+    },
+    annotations: { readOnlyHint: false, destructiveHint: false, idempotentHint: false, openWorldHint: true }
+  },
+  makeToolHandler(handleRegisterDatabase)
+);
+
+server.registerTool(
+  'update_database',
+  {
+    description: `Update database name, description, or tags with precise control over which fields are updated.
+
+    **Key Features:**
+    - Update database name, description, and/or tags
+    - Control whether to reset fields to default values or keep existing values
+    - Support for flexible field modification
+
+    **Parameters:**
+    - **databaseId** (required): Database ID
+    - **name** (optional): New database name
+    - **description** (optional): New database description
+    - **tags** (optional): Array of tags with tagId and value properties
+    - **resetName** (optional, default: true): When true, resets name to the provided value. When false, keeps existing name if not provided
+    - **resetDescription** (optional, default: true): When true, resets description to the provided value. When false, keeps existing description if not provided
+    - **resetTags** (optional, default: true): When true, resets tags to the provided value. When false, keeps existing tags if not provided
+
+    **Returned Fields:**
+    - Full updated database object with all properties
+
+    **Use Cases:**
+    - Rename a database for clarity
+    - Update database description to reflect current purpose
+    - Add or modify tags for better organization
+    - Partially update database properties
+    - Preserve existing values by setting reset flags to false
+
+    **Important Notes:**
+    - The reset parameters control the update behavior: set to false to preserve existing values
+    - Tags array should contain objects with tagId and value properties
+    - Tags must exist in NDB before they can be assigned to databases
+    `,
+    inputSchema: {
+      databaseId: z.string().describe('Database ID'),
+      name: z.string().describe('New database name').optional(),
+      description: z.string().describe('New database description').optional(),
+      tags: z.array(z.object({
+        tagId: z.string().describe('Tag ID'),
+        value: z.string().describe('Tag value')
+      })).describe('Database tags').optional(),
+      resetName: z.boolean().describe('Reset name to the provided value. When false, keeps existing name if not provided').default(false),
+      resetDescription: z.boolean().describe('Reset description to the provided value. When false, keeps existing description if not provided').default(false),
+      resetTags: z.boolean().describe('Reset tags to the provided value. When false, keeps existing tags if not provided').default(false)
+    },
+    annotations: { readOnlyHint: false, destructiveHint: true, idempotentHint: true, openWorldHint: true }
+  },
+  makeToolHandler(handleUpdateDatabase)
+);
+
+// delete/remove mutual-exclusivity stays a handler-side guard (unchanged from before migration),
+// not a schema-level superRefine — see the comment on delete_dbserver's registerTool call above
+// for why (upstream SDK issue #2145 blanks the advertised schema for ZodEffects-wrapped schemas).
+server.registerTool(
+  'remove_database',
+  {
+    description: 'Remove a database from NDB management. Note: delete and remove are mutually exclusive parameters. Use delete=true to remove the database from NDB AND physically delete it from the dbserver. Use remove=true to remove the database from NDB management only (database remains on the dbserver but is no longer managed by NDB).',
+    inputSchema: {
+      databaseId: z.string().describe('Database ID'),
+      delete: z.boolean().describe('Delete the database from both NDB and the dbserver (physically removes the database). Mutually exclusive with remove.').default(false),
+      remove: z.boolean().describe('Remove the database from NDB management only (database remains on dbserver). Mutually exclusive with delete.').default(false),
+      deleteTimeMachine: z.boolean().describe('Delete associated time machine').default(false),
+      requiresUserValidation: z.boolean().describe('When true (default), returns the operation details for review instead of executing. Must be explicitly set to false, after user confirmation, to actually remove the database.').default(true)
+    },
+    annotations: { readOnlyHint: false, destructiveHint: true, idempotentHint: true, openWorldHint: true }
+  },
+  makeToolHandler(handleRemoveDatabase)
+);
+
+// restore_database is one of the 5 tools whose handler runs its own strict Zod validation
+// (RestoreDatabaseRequestSchema.safeParse) and returns a structured {status:'validation_error',
+// errors} or {status:'user_validation_required', ...} response instead of failing outright. Per
+// the agreed hybrid rule, its wire-level schema stays fully permissive (mirrors
+// RestoreDatabaseRequestSchema's field shapes for LLM guidance, enforces nothing, including
+// `databaseId` which was effectively required in the original zodToJsonSchema-derived schema) so
+// McpServer never intercepts a partial/invalid call before the handler's own diagnostic path runs.
+server.registerTool(
+  'restore_database',
+  {
+    description: `Restore a database to a specific point in time or from a snapshot. This operation allows you to recover a database to a previous state.
+
+    **Key Features:**
+    - Restore to a specific timestamp or snapshot.
+    - Supports both full and partial restores.
+
+    **Use Cases:**
+    - Recover from accidental data loss.
+    - Restore a database to a known good state for testing or troubleshooting.
+
+    **Instructions:**
+    - Provide the database ID and the restore parameters (timestamp or snapshot ID).
+    - userPitrTimestamp must be using the following format: YYYY-MM-DD HH:mm:ss. It is using GMT so convert it to your local timezone before using it.
+    - Ensure the database is in a state that allows restoration.
+    - Validate the restore operation using the returned status.
+    - If an error occur, stop and wait for instructions.
+
+    **Parameter: requiresUserValidation**
+    - Default: true (requires explicit user validation)
+    - While true, returns the restore parameters for review instead of executing
+    - Must be explicitly set to false, after user confirmation, to actually restore the database
+    - Restoring overwrites the current state of the database with the point-in-time or snapshot data`,
+    inputSchema: {
+      databaseId: z.string().optional(),
+      userPitrTimestamp: z.string().describe('Point-in-time restore timestamp, format YYYY-MM-DD HH:mm:ss (GMT)').optional(),
+      snapshotId: z.string().optional(),
+      requiresUserValidation: z.boolean().optional(),
+      actionArguments: z.array(z.object({
+        name: z.enum(['sameLocation', 'newLocationPath']).optional(),
+        value: z.union([z.string(), z.boolean()]).optional()
+      })).optional()
+    },
+    // idempotentHint set to false out of caution: re-running restores the same PITR state but re-triggers a service-interrupting operation each time.
+    annotations: { readOnlyHint: false, destructiveHint: true, idempotentHint: false, openWorldHint: true }
+  },
+  makeToolHandler(handleRestoreDatabase)
+);
 
 // Function to generate contextual suggestions for all profile types
 async function generateSuggestions(
@@ -1163,17 +2953,24 @@ async function handleUpdateTimeMachine(args: any) {
   }
 
   const { timemachine_id, ...data } = result.data;
+
+  // The NDB API only applies slaId/schedule when their matching reset<X> flag is true
+  // (confirmed against docs/apispec21011.json's UpdateTimeMachineModel example, which always
+  // pairs each field with its reset flag). Deriving the flags here means the caller only needs
+  // to supply the field it wants changed, rather than also remembering the paired reset flag.
+  if (data.slaId !== undefined) {
+    data.resetSla = true;
+  }
+  if (data.schedule !== undefined) {
+    data.resetSchedule = true;
+  }
+
   return await ndbClient.patch(`/tms/${timemachine_id}`, data);
 }
 
 // Add Authorized Server to Time Machine
 async function handleAddAuthorizedServer(args: any) {
   const { timeMachineId, dbserverIds } = args;
-
-  // Validate input
-  if (!timeMachineId || !Array.isArray(dbserverIds) || dbserverIds.length === 0) {
-    throw new McpError(ErrorCode.InvalidParams, 'Invalid input: timeMachineId and dbserverIds are required.');
-  }
 
   // Make the API call to add authorized servers
   return await ndbClient.post(`/tms/${timeMachineId}/dbservers`, dbserverIds);
@@ -1182,11 +2979,6 @@ async function handleAddAuthorizedServer(args: any) {
 // Get Authorized Server for Time Machine
 async function handleGetAuthorizedServer(args: any) {
   const { timeMachineId, usable = false } = args;
-
-  // Validate input
-  if (!timeMachineId) {
-    throw new McpError(ErrorCode.InvalidParams, 'Invalid input: timeMachineId is required.');
-  }
 
   // Make the API call to retrieve authorized servers
   return await ndbClient.get(`/tms/${timeMachineId}/candidate-dbservers`, {
@@ -1199,22 +2991,12 @@ async function handleGetAuthorizedServer(args: any) {
 async function handleGetTimeMachineAccess(args: any) {
   const { timeMachineId } = args;
 
-  // Validate input
-  if (!timeMachineId) {
-    throw new McpError(ErrorCode.InvalidParams, 'Invalid input: timeMachineId is required.');
-  }
-
   // Make the API call to retrieve cluster access
   return await ndbClient.get(`/tms/${timeMachineId}/clusters`);
 }
 
 async function handleGrantTimeMachineAccess(args: any) {
   const { timeMachineId, nxClusterId, slaId } = args;
-
-  // Validate input
-  if (!timeMachineId || !nxClusterId || !slaId) {
-    throw new McpError(ErrorCode.InvalidParams, 'Invalid input: timeMachineId, nxClusterId, and slaId are required.');
-  }
 
   // Prepare the request data
   const data = {
@@ -1385,9 +3167,6 @@ async function handleGetCluster(args: any) {
 }
 
 async function handleGetClusterByName(args: any) {
-  if (!args.clusterName) {
-    throw new McpError(ErrorCode.InvalidParams, 'clusterName is required');
-  }
   return await ndbClient.get(`/clusters/name/${encodeURIComponent(args.clusterName)}`);
 }
 
