@@ -57,9 +57,6 @@ function generateVSCodeConfig(env, serverPath) {
   
   // Add custom instructions settings
   if (env.NDB_CUSTOM_INSTRUCTIONS) config["mcp.servers"]["ndb"]["env"]["NDB_CUSTOM_INSTRUCTIONS"] = env.NDB_CUSTOM_INSTRUCTIONS;
-  if (env.NDB_CONFIRM_CHANGES) config["mcp.servers"]["ndb"]["env"]["NDB_CONFIRM_CHANGES"] = env.NDB_CONFIRM_CHANGES;
-  if (env.NDB_PAUSE_ON_ERROR) config["mcp.servers"]["ndb"]["env"]["NDB_PAUSE_ON_ERROR"] = env.NDB_PAUSE_ON_ERROR;
-  if (env.NDB_RESPONSE_STYLE) config["mcp.servers"]["ndb"]["env"]["NDB_RESPONSE_STYLE"] = env.NDB_RESPONSE_STYLE;
   
   return config;
 }

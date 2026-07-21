@@ -64,21 +64,13 @@ function validateConfiguration(env) {
   }
   
   // Boolean validation
-  const booleanFields = ['NDB_VERIFY_SSL', 'NDB_CONFIRM_CHANGES', 'NDB_PAUSE_ON_ERROR'];
+  const booleanFields = ['NDB_VERIFY_SSL'];
   booleanFields.forEach(field => {
     if (env[field] && !['true', 'false'].includes(env[field].toLowerCase())) {
       warnings.push(`${field} should be "true" or "false", got "${env[field]}"`);
     }
   });
-  
-  // Response style validation
-  if (env.NDB_RESPONSE_STYLE) {
-    const validStyles = ['concise', 'verbose', 'structured'];
-    if (!validStyles.includes(env.NDB_RESPONSE_STYLE.toLowerCase())) {
-      errors.push(`Invalid NDB_RESPONSE_STYLE: "${env.NDB_RESPONSE_STYLE}". Must be one of: ${validStyles.join(', ')}`);
-    }
-  }
-  
+
   return { errors, warnings };
 }
 
@@ -103,12 +95,6 @@ function displayConfigurationSummary(env) {
   } else {
     console.log('  None configured');
   }
-  
-  // Behavior settings
-  console.log('\n⚙️ Behavior Settings:');
-  console.log(`  Confirm High-Impact Changes: ${env.NDB_CONFIRM_CHANGES || 'false'}`);
-  console.log(`  Pause on Errors: ${env.NDB_PAUSE_ON_ERROR || 'false'}`);
-  console.log(`  Response Style: ${env.NDB_RESPONSE_STYLE || 'concise'}`);
 }
 
 async function main() {
@@ -176,9 +162,6 @@ async function main() {
       const config = customInstructionsModule.loadCustomInstructions();
       console.log('✅ Custom instructions loaded successfully:');
       console.log('   Instructions:', config.instructions.length > 0 ? config.instructions : 'None');
-      console.log('   Confirm Changes:', config.confirmChanges);
-      console.log('   Pause on Error:', config.pauseOnError);
-      console.log('   Response Style:', config.responseStyle);
 
       const systemPrompt = customInstructionsModule.generateSystemPrompt(config);
       console.log('\n📋 Generated System Prompt Preview:');
