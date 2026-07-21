@@ -4,197 +4,143 @@
 
 The NDB MCP Server configuration wizard helps you set up both basic connection settings and advanced custom instructions that modify how the AI assistant behaves when managing your NDB environment.
 
-## Configuration Wizard
+Basic connection settings (`NDB_BASE_URL`, credentials, SSL, timeouts) are covered in the [environment variables reference](setup-and-configuration.md#environment-variables-reference). This guide focuses on the behavior-shaping options layered on top: confirmation prompts, error handling, response style, and custom instructions.
 
-Run the interactive configuration wizard:
+## Configuration Wizard
 
 ```bash
 npm run configure
 ```
 
-## Configuration Sections
+## Behavior Control Variables
 
-### 1. Basic Connection Settings
+| Variable | Description | Values |
+|----------|-------------|--------|
+| `NDB_CONFIRM_CHANGES` | Ask for confirmation before creation/modification operations | `true` / `false` |
+| `NDB_PAUSE_ON_ERROR` | Pause and offer options when an operation errors out | `true` / `false` |
+| `NDB_RESPONSE_STYLE` | Response verbosity | `concise`, `verbose`, `structured` |
+| `NDB_CUSTOM_INSTRUCTIONS` | Additional behavioral guidelines, pipe-separated | free text |
 
-- **NDB Base URL**: Your Nutanix Database Service endpoint
-- **SSL Verification**: Whether to verify SSL certificates
-- **Authentication**: Basic (username/password) or Token-based
-- **Credentials**: Username/password or generated token
+### Environment-Specific Presets
 
-### 2. Custom Instructions
-
-Custom instructions are additional guidelines that shape how the AI assistant behaves beyond the standard confirmation and error handling settings.
-
-#### Custom Instructions Examples
-
-
-## Environment-Specific Configurations
-
-### Production Environment
+**Production** (high security and reliability):
 ```bash
-# High security and reliability
 NDB_CONFIRM_CHANGES=true
 NDB_PAUSE_ON_ERROR=true
 NDB_RESPONSE_STYLE=structured
 NDB_CUSTOM_INSTRUCTIONS="Always recommend clustered deployment for production databases|Include security best practices in recommendations|Verify resource quotas before provisioning|Always mention backup and disaster recovery requirements"
 ```
 
-### Development Environment
+**Development** (flexibility and speed):
 ```bash
-# Flexibility and speed
 NDB_CONFIRM_CHANGES=false
 NDB_PAUSE_ON_ERROR=false
 NDB_RESPONSE_STYLE=concise
 NDB_CUSTOM_INSTRUCTIONS="Suggest cost-effective single instance deployments|Recommend PostgreSQL for new applications|Include debugging and monitoring tips|Prioritize development speed over high availability"
 ```
 
-### Testing Environment
+**Testing** (balance of safety and flexibility):
 ```bash
-# Balance of safety and flexibility
 NDB_CONFIRM_CHANGES=true
 NDB_PAUSE_ON_ERROR=true
 NDB_RESPONSE_STYLE=verbose
 NDB_CUSTOM_INSTRUCTIONS="Document all test scenarios|Include cleanup instructions|Suggest data anonymization for production clones|Recommend automated testing integration"
 ```
 
-## Testing Your Configuration
-
-### Validate Configuration
-```bash
-npm run test:configuration
-```
-
-### Test NDB Connection
-```bash
-npm run test:connection
-```
-
-### Full Test Suite
-```bash
-npm run test:all
-```
-
-## Advanced Configuration
-
-### Multiple Environments
-
-Create environment-specific configurations:
-
-```bash
-# Create production config
-npm run configure  # Choose environment name: "production"
-# Creates .env.production
-
-# Create development config
-npm run configure  # Choose environment name: "development"
-# Creates .env.development
-```
-
-### Environment Variables Override
-
-You can override specific settings via environment variables:
-
-```bash
-# Override confirmation setting
-NDB_CONFIRM_CHANGES=false npm start
-
-# Override response style
-NDB_RESPONSE_STYLE=verbose npm start
-```
-
 ### Custom Instruction Syntax
 
-Custom instructions use pipe (`|`) separation:
-
+Instructions are pipe (`|`) separated:
 ```bash
 NDB_CUSTOM_INSTRUCTIONS="Instruction 1|Instruction 2|Instruction 3"
 ```
 
-**Best Practices:**
+**Best practices:**
 - Keep instructions specific and actionable
 - Use positive language ("Recommend X" instead of "Don't use Y")
 - Focus on domain-specific guidance
 - Limit to 5-10 instructions for clarity
 
-## Troubleshooting
+### Example Instructions by Domain
 
-### Configuration Issues
+**Financial Services:**
+```
+Always include audit trail requirements for financial data
+Recommend encryption for all data at rest and in transit
+Include SOX and PCI DSS considerations in database design
+```
 
-**Error: "Missing required field: NDB_BASE_URL"**
-- Run `npm run configure` and provide valid NDB URL
+**Healthcare:**
+```
+Always enable encryption at rest and in transit for PHI data
+Include HIPAA compliance requirements in all recommendations
+Recommend role-based access control implementation
+```
 
-**Error: "Invalid NDB_RESPONSE_STYLE"**
-- Must be one of: concise, verbose, structured
+**E-commerce:**
+```
+Prioritize high availability for customer-facing databases
+Recommend read replicas for improved performance
+Include disaster recovery planning for critical sales periods
+```
 
-**Warning: "High number of custom instructions"**
-- Consider consolidating similar instructions
-- Focus on most important guidelines
+**SaaS Multi-Tenant:**
+```
+Recommend tenant isolation strategies
+Suggest per-tenant backup and recovery capabilities
+Include data segregation requirements in design
+```
 
-### Testing Issues
-
-**Error: "Could not parse .env file"**
-- Check for syntax errors in .env file
-- Ensure proper quoting of values with special characters
-
-**Error: "Custom instructions not loading"**
-- Run `npm run build` to compile TypeScript
-- Check that .env file contains valid configuration
-
-### Integration Issues
-
-**VSCode Agent not applying instructions**
-- Restart VSCode after configuration changes
-- Verify settings.json contains correct environment variables
-- Check VSCode output panel for MCP server logs
-
-## Examples
-
-### Complete Production Setup
-
-1. **Run configuration wizard:**
-   ```bash
-   npm run configure
-   ```
-
-2. **Choose settings:**
-   - Environment: `production`
-   - Preset: `production`
-   - Confirm changes: `yes`
-   - Pause on errors: `yes`
-   - Response style: `structured`
-
-3. **Test configuration:**
-   ```bash
-   npm run test:all
-   ```
-
-4. **Deploy to Claude Desktop:**
-   ```bash
-   npm run configure:claude
-   ```
-
-### Custom Instructions for Specific Use Cases
+**Microservices Architecture:**
+```
+Recommend service-specific databases to avoid coupling
+Suggest containerized deployment patterns and event-driven architecture for data consistency
+Include distributed transaction and service mesh considerations
+```
 
 **Multi-Cloud Environment:**
 ```
 Always specify target cloud provider in recommendations
 Include cross-cloud compatibility considerations
-Recommend cloud-native backup solutions
-Suggest region-specific compliance requirements
-```
-
-**Microservices Architecture:**
-```
-Recommend service-specific databases
-Suggest containerized deployment patterns
-Include service mesh considerations for database connectivity
-Recommend per-service backup strategies
+Recommend cloud-native backup solutions and region-specific compliance requirements
 ```
 
 **Compliance-Heavy Environment:**
 ```
 Always include audit trail requirements
 Recommend encryption for all data at rest and in transit
-Suggest compliance-specific backup retention policies
-Include access control and monitoring requirements
+Include access control, monitoring requirements, and compliance-specific backup retention policies
 ```
+
+## Environment Variables Override
+
+Override specific settings without editing `.env`:
+
+```bash
+NDB_CONFIRM_CHANGES=false npm start
+NDB_RESPONSE_STYLE=verbose npm start
+```
+
+## Testing Your Configuration
+
+```bash
+npm run test:configuration   # Checks .env syntax, validates custom instructions
+```
+See [Testing & Validation](setup-and-configuration.md#testing--validation) for the full test suite (connection, MCP protocol, etc.).
+
+## Troubleshooting
+
+**Error: "Invalid NDB_RESPONSE_STYLE"**
+- Must be one of: `concise`, `verbose`, `structured`
+
+**Warning: "High number of custom instructions"**
+- Consider consolidating similar instructions; focus on the most important guidelines
+
+**Custom instructions not applying**
+- Run `npm run build` to recompile TypeScript
+- Run `npm run test:configuration` to check the parsed instructions
+- Restart Claude Desktop / your MCP client after any change
+
+**VSCode Agent not applying instructions**
+- Restart VSCode after configuration changes
+- Verify `settings.json` contains the correct environment variables
+- Check the VSCode Output panel (View → Output → Model Context Protocol) for MCP server logs

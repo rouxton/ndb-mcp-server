@@ -4,9 +4,9 @@ This document provides comprehensive reference for all NDB MCP Server tools and 
 
 ## Overview
 
-The NDB MCP Server provides 60 tools organized into the following categories:
+The NDB MCP Server provides 61 tools organized into the following categories:
 - **Databases** (7 tools): Core database management operations
-- **Database Servers** (5 tools): Database server management
+- **Database Servers** (6 tools): Database server management
 - **Clones** (5 tools): Database cloning and refresh operations
 - **Time Machines** (12 tools): Backup, recovery, and cross-cluster access management
 - **Snapshots** (5 tools): Point-in-time snapshot and replication operations

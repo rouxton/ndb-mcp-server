@@ -609,7 +609,7 @@ DEBUG=ndb:api npm run test:connection
 ```
 ✅ MCP Server Test
 ✅ Server starts successfully
-✅ Tools registered: 30+
+✅ Tools registered: 61
 ✅ Sample database query works
 ✅ Ready for Claude Desktop integration
 ```

@@ -1,6 +1,6 @@
-# Quick Start Guide - NDB MCP Server v1.3.0
+# Quick Start Guide - NDB MCP Server
 
-## 🚀 5-Minute Setup
+## 5-Minute Setup
 
 ### Step 1: Install and Configure
 ```bash
@@ -31,7 +31,7 @@ Open your IDE and ask:
 - *"Create a development clone of the customer database"*
 - *"What databases need backup attention?"*
 
-## 🎯 Configuration Presets
+## Configuration Presets
 
 ### Production Environment
 ```bash
@@ -53,30 +53,9 @@ npm run configure
 # ✅ Minimal confirmations
 ```
 
-### Custom Instructions Examples
+More presets and a full library of example instructions by industry (financial services, healthcare, e-commerce, SaaS, microservices, compliance...) are in the [Configuration Guide](configuration-guide.md#example-instructions-by-domain).
 
-**For Financial Services:**
-```
-Always include audit trail requirements for financial data
-Recommend encryption for all data at rest and in transit
-Include SOX and PCI DSS considerations in database design
-```
-
-**For Healthcare:**
-```
-Always enable encryption at rest and in transit for PHI data
-Include HIPAA compliance requirements in all recommendations
-Recommend role-based access control implementation
-```
-
-**For E-commerce:**
-```
-Prioritize high availability for customer-facing databases
-Recommend read replicas for improved performance
-Include disaster recovery planning for critical sales periods
-```
-
-## 🔧 Common Operations
+## Common Operations
 
 ### Create Production Database
 ```
@@ -130,7 +109,7 @@ Assistant with Error Protection:
    [Pause triggered by NDB_PAUSE_ON_ERROR=true]
 ```
 
-## 🧪 Testing Your Setup
+## Testing Your Setup
 
 ### Validate Configuration
 ```bash
@@ -148,47 +127,10 @@ npm run test:connection
 # ✅ Validates permissions
 ```
 
-## 🎨 Customization Examples
+Need multiple NDB environments (dev/staging/prod)? See [Multi-Environment Setup](setup-and-configuration.md#multi-environment-setup).
 
-### Multi-Environment Setup
-```bash
-# Production environment
-npm run configure
-# Environment name: production
-# Creates: .env.production
+## Upgrading
 
-# Development environment  
-npm run configure
-# Environment name: development
-# Creates: .env.development
-```
-
-### Industry-Specific Instructions
-
-**SaaS Multi-Tenant:**
-```
-Recommend tenant isolation strategies
-Suggest per-tenant backup and recovery capabilities
-Include data segregation requirements in design
-```
-
-**Microservices Architecture:**
-```
-Recommend service-specific databases to avoid coupling
-Suggest event-driven architecture for data consistency
-Include distributed transaction considerations
-```
-
-**Compliance-Heavy Environment:**
-```
-Always include audit trail requirements
-Recommend encryption for all data at rest and in transit
-Include access control and monitoring requirements
-```
-
-## 🔄 Upgrade from Previous Versions
-
-### From v1.2.x to v1.3.0
 ```bash
 # Backup current config
 cp .env .env.backup
@@ -198,55 +140,16 @@ git pull origin main
 npm install
 npm run build
 
-# Run new configuration wizard
-npm run configure
-
-# Validate the new configuration
+# Validate the existing configuration still works
 npm run test:configuration
 ```
+See [CHANGELOG.md](../CHANGELOG.md) for what changed between versions, and re-run `npm run configure` if a release adds new configuration options.
 
-## 🆘 Troubleshooting
+## Troubleshooting
 
-### Common Issues
+Connection, authentication, and setup issues: see [Troubleshooting Setup](setup-and-configuration.md#troubleshooting-setup).
+Custom instructions or response style not behaving as expected: see [Configuration Guide troubleshooting](configuration-guide.md#troubleshooting).
 
-**Configuration not loading:**
-```bash
-# Check environment variables
-node -e "console.log(process.env.NDB_CUSTOM_INSTRUCTIONS)"
+## Get Help
 
-# Validate configuration
-npm run test:configuration
-```
-
-**VSCode integration not working:**
-```bash
-# Generate fresh config
-npm run configure:vscode
-
-# Check VSCode logs
-# View → Output → Model Context Protocol
-```
-
-**Custom instructions not applying:**
-```bash
-# Verify build
-npm run build
-
-# Validate configuration and check the parsed custom instructions
-npm run test:configuration
-```
-
-## 📞 Get Help
-
-### Resources
-- 📚 [Full Documentation](../README.md#-documentation)
-- 🔧 [Configuration Guide](configuration-guide.md)
-
-### Support Channels
-- 🐞 [Bug Reports](https://github.com/rouxton/ndb-mcp-server/issues)
-- 💡 [Feature Requests](https://github.com/rouxton/ndb-mcp-server/issues)
-- ❓ [Community Support](https://github.com/rouxton/ndb-mcp-server/discussions)
-
----
-
-**Ready to get started?** Run `npm run configure` and follow the wizard! 🚀
+See the [full documentation](../README.md#documentation) for detailed guides, or [open an issue](https://github.com/rouxton/ndb-mcp-server/issues) for bugs and feature requests.

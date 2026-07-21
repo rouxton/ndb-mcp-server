@@ -113,36 +113,9 @@ as described in [CONTRIBUTING.md](CONTRIBUTING.md#versioning).
 
 ---
 
-## Version History Summary
-
-- **v1.3.0**: First formally tracked release — consolidates NDB 2.8 support, tagging, pagination, and semantics fixes accumulated since v1.0.0
-- **v1.0.0**: Initial public release with complete functionality
-- **v0.1.0**: Project initialization
-
-## Upgrade Guide
-
-### From v0.1.0 to v1.0.0
-This is the first functional release. Follow the installation guide in the README.md for initial setup.
-
 ## Breaking Changes
 
 None tracked before v1.3.0 (versioning was informal at that point). From v1.3.0 onward, breaking changes to exposed tools/parameters are called out per release — see [CONTRIBUTING.md](CONTRIBUTING.md#versioning).
-
-## Migration Notes
-
-This is the initial release, so no migration is needed.
-
-## Known Issues
-
-Please check the [GitHub Issues](https://github.com/rouxton/ndb-mcp-server/issues) for current known issues and their status.
-
-## Contributors
-
-Thank you to all contributors who helped make this release possible!
-
-- Initial development and documentation
-- Testing and validation
-- Community feedback and suggestions
 
 ---
 

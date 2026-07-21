@@ -304,7 +304,7 @@ test(database): add integration tests for provisioning
 ## 🔒 Security
 
 ### Reporting Security Issues
-Please report security vulnerabilities privately to [security@yourproject.com] rather than using public issues.
+Please report security vulnerabilities privately to the maintainer (see [GitHub profile](https://github.com/rouxton)) rather than using public issues.
 
 ### Security Guidelines
 - Never commit credentials or sensitive data
@@ -329,31 +329,10 @@ MCP clients (tools, their parameters, and their behavior) rather than to interna
 5. Update GitHub release notes
 6. Announce release
 
-## 🌟 Recognition
-
-### Contributors
-All contributors are recognized in:
-- GitHub contributors list
-- Release notes
-- Annual contributor highlights
-
-### Hall of Fame
-Outstanding contributors may be invited to:
-- Maintainer team
-- Special recognition in project
-- Conference speaking opportunities
-
 ## 📞 Getting Help
 
-### Community Support
-- **GitHub Discussions**: General questions and ideas
-- **GitHub Issues**: Bug reports and feature requests
-- **Documentation**: Check our comprehensive docs first
-
-### Maintainer Contact
-- Create an issue for project-related questions
-- Use discussions for general questions
-- Email security@yourproject.com for security issues
+- **GitHub Issues**: Bug reports, feature requests, and general questions
+- **Documentation**: Check the [docs](README.md#documentation) first
 
 ## 📋 Contributor License Agreement
 
