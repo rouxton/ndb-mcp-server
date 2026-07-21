@@ -154,8 +154,7 @@ async function main() {
   }
   
   console.log('\n📖 For more information:');
-  console.log('- Configuration Guide: docs/configuration-guide.md');
-  console.log('- Custom Instructions: docs/custom-instructions-examples.md');
+  console.log('- Configuration Guide (custom instructions): docs/configuration-guide.md');
   console.log('- Test configuration: npm run test:configuration');
 }
 
