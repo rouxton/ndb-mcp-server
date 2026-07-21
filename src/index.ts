@@ -1030,14 +1030,17 @@ server.registerTool(
     - To change name or description, also set the corresponding reset<FieldName> parameter to true (e.g., resetName, resetDescription). SLA and schedule are applied automatically when slaId/schedule are provided — no reset flag needed.
     - If the Time Machine's current SLA is NONE, also provide a schedule: no schedule exists yet in that state, so the API needs one to start taking automated snapshots/logs under the new SLA.
     - Changing SLA will trigger an operation, changing other settings will be done immediately.
-    - Changing SLA will remove all previous snapshots, so be careful when modifying this field, and warn the user about potential data loss.
+    - Changing SLA's data-loss risk is directional:
+      - NONE -> an active SLA (e.g. BRASS, GOLD): safe. Existing manual snapshots are kept, and the Time Machine starts taking automated snapshots/logs per the new SLA.
+      - Active SLA -> NONE: triggers an immediate curation that deletes the automated snapshots and transaction logs accumulated under the previous SLA (there is no longer a retention policy to keep them). Manual snapshots are NOT affected, since their lifetime is managed manually, not by the SLA's retention policy.
+      - Warn the user about potential data loss only for the active-SLA -> NONE direction.
 
     `,
     inputSchema: {
       timemachine_id: z.string().describe('The ID of the Time Machine to update').optional(),
       name: z.string().describe('New name for the Time Machine').optional(),
       description: z.string().describe('New description for the Time Machine').optional(),
-      slaId: z.string().describe('New SLA ID. Changing SLA triggers an operation and removes all previous snapshots.').optional(),
+      slaId: z.string().describe('New SLA ID. Triggers an operation. Only destructive when moving from an active SLA to NONE (deletes automated snapshots/logs, not manual ones) — see tool description for the full directional behavior.').optional(),
       schedule: z.object({
         snapshotTimeOfDay: z.object({ hours: z.number().optional(), minutes: z.number().optional(), seconds: z.number().optional() }).optional(),
         continuousSchedule: z.object({ enabled: z.boolean().optional(), logBackupInterval: z.number().optional(), snapshotsPerDay: z.number().optional() }).optional(),
@@ -1053,6 +1056,8 @@ server.registerTool(
       resetSla: z.boolean().describe('Applied automatically when slaId is provided. Only set this manually to reset the SLA to its default without providing a new slaId.').optional(),
       resetSchedule: z.boolean().describe('Applied automatically when schedule is provided. Only set this manually to reset the schedule to its default without providing a new schedule.').optional()
     },
+    // destructiveHint stays true: the tool-level hint is coarse-grained and can't express that only
+    // the active-SLA -> NONE direction actually deletes data (see description for the full picture).
     annotations: { readOnlyHint: false, destructiveHint: true, idempotentHint: true, openWorldHint: true }
   },
   makeToolHandler(handleUpdateTimeMachine)

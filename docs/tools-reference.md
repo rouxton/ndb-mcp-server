@@ -423,7 +423,7 @@ Restart backups and reset capability timeline
 ```
 
 ### `update_time_machine`
-Update a time machine's name, description, SLA, schedule, or tags. Changing the SLA removes all previous snapshots.
+Update a time machine's name, description, SLA, schedule, or tags. Changing the SLA away from `NONE` is safe (manual snapshots kept, automated ones start under the new SLA); going from an active SLA back to `NONE` deletes the accumulated automated snapshots/logs (manual snapshots are unaffected).
 
 **Parameters:**
 - `timemachine_id` (required): Time machine UUID
@@ -434,7 +434,7 @@ Update a time machine's name, description, SLA, schedule, or tags. Changing the 
 **Example Usage:**
 ```
 Rename time machine 'sales-prod-tm' to 'sales-production-tm'
-Change the SLA of time machine 'dev-tm' to 'Silver' (warn about snapshot loss first)
+Change the SLA of time machine 'dev-tm' to 'NONE' (warn about loss of automated snapshots/logs first)
 ```
 
 ### `add_authorized_server`
