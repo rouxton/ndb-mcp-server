@@ -125,73 +125,78 @@ async function main() {
   }
   
   console.log(`📁 Found environment files: ${foundEnvFiles.join(', ')}\n`);
-  
+
+  // Load the compiled custom instructions module once, reused for every env file below.
+  // Loading it per-file (instead of always reading foundEnvFiles[0] after the loop) keeps
+  // the "Custom Instructions Loading" check in sync with the file whose summary was just shown.
+  let customInstructionsModule = null;
+  let customInstructionsLoadError = null;
+  try {
+    customInstructionsModule = await import('../dist/custom_instructions.js');
+  } catch (error) {
+    customInstructionsLoadError = error;
+  }
+
   // Test each env file
   for (const envFile of foundEnvFiles) {
     console.log(`🔍 Testing ${envFile}:`);
     console.log(''.padEnd(50, '-'));
-    
+
     const env = parseEnvFile(path.resolve(process.cwd(), envFile));
     if (!env) {
       console.log(`❌ Could not parse ${envFile}`);
       continue;
     }
-    
+
     const { errors, warnings } = validateConfiguration(env);
-    
+
     if (errors.length === 0) {
       console.log('✅ Configuration is valid!');
     } else {
       console.log('❌ Configuration has errors:');
       errors.forEach(error => console.log(`   • ${error}`));
     }
-    
+
     if (warnings.length > 0) {
       console.log('⚠️  Warnings:');
       warnings.forEach(warning => console.log(`   • ${warning}`));
     }
-    
+
     displayConfigurationSummary(env);
+
+    console.log('\n🧪 Testing Custom Instructions Loading:');
+    console.log(''.padEnd(50, '-'));
+
+    if (customInstructionsModule) {
+      // Set process.env from this same env file so the loader reads the file just summarized above
+      Object.keys(env).forEach(key => {
+        process.env[key] = env[key];
+      });
+
+      const config = customInstructionsModule.loadCustomInstructions();
+      console.log('✅ Custom instructions loaded successfully:');
+      console.log('   Instructions:', config.instructions.length > 0 ? config.instructions : 'None');
+      console.log('   Confirm Changes:', config.confirmChanges);
+      console.log('   Pause on Error:', config.pauseOnError);
+      console.log('   Response Style:', config.responseStyle);
+
+      const systemPrompt = customInstructionsModule.generateSystemPrompt(config);
+      console.log('\n📋 Generated System Prompt Preview:');
+      console.log(''.padEnd(50, '-'));
+      console.log(systemPrompt.substring(0, 300) + (systemPrompt.length > 300 ? '...' : ''));
+    } else {
+      console.log('❌ Error testing custom instructions:');
+      console.log(`   ${customInstructionsLoadError.message}`);
+      console.log('   Make sure to run "npm run build" first.');
+    }
+
     console.log('\n');
   }
-  
-  // Test custom instructions loading
-  console.log('🧪 Testing Custom Instructions Loading:');
-  console.log(''.padEnd(50, '-'));
-  
-  try {
-    // Dynamically import the custom instructions module
-    const { loadCustomInstructions, generateSystemPrompt } = await import('../dist/custom_instructions.js');
-    
-    // Temporarily set environment variables for testing
-    const testEnv = parseEnvFile(path.resolve(process.cwd(), foundEnvFiles[0]));
-    Object.keys(testEnv).forEach(key => {
-      process.env[key] = testEnv[key];
-    });
-    
-    const config = loadCustomInstructions();
-    console.log('✅ Custom instructions loaded successfully:');
-    console.log('   Instructions:', config.instructions.length > 0 ? config.instructions : 'None');
-    console.log('   Confirm Changes:', config.confirmChanges);
-    console.log('   Pause on Error:', config.pauseOnError);
-    console.log('   Response Style:', config.responseStyle);
-    
-    const systemPrompt = generateSystemPrompt(config);
-    console.log('\n📋 Generated System Prompt Preview:');
-    console.log(''.padEnd(50, '-'));
-    console.log(systemPrompt.substring(0, 300) + (systemPrompt.length > 300 ? '...' : ''));
-    
-  } catch (error) {
-    console.log('❌ Error testing custom instructions:');
-    console.log(`   ${error.message}`);
-    console.log('   Make sure to run "npm run build" first.');
-  }
-  
-  console.log('\n🎯 Next Steps:');
+
+  console.log('🎯 Next Steps:');
   console.log('1. If you see errors, run "npm run configure" to fix them');
   console.log('2. Test NDB connection: npm run test:connection');
-  console.log('3. Test MCP functionality: npm run test:custom-instructions');
-  console.log('4. Configure Claude Desktop: npm run configure:claude');
+  console.log('3. Configure Claude Desktop: npm run configure:claude');
 }
 
 if (import.meta.url === `file://${process.argv[1]}`) {
