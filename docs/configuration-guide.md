@@ -4,7 +4,7 @@
 
 The NDB MCP Server configuration wizard helps you set up both basic connection settings and advanced custom instructions that modify how the AI assistant behaves when managing your NDB environment.
 
-Basic connection settings (`NDB_BASE_URL`, credentials, SSL, timeouts) are covered in the [environment variables reference](setup-and-configuration.md#environment-variables-reference). This guide focuses on the behavior-shaping options layered on top: confirmation prompts, error handling, response style, and custom instructions.
+Basic connection settings (`NDB_BASE_URL`, credentials, SSL, timeouts) are covered in the [environment variables reference](setup-and-configuration.md#environment-variables-reference). This guide focuses on the custom instructions layered on top.
 
 ## Configuration Wizard
 
@@ -12,38 +12,28 @@ Basic connection settings (`NDB_BASE_URL`, credentials, SSL, timeouts) are cover
 npm run configure
 ```
 
-## Behavior Control Variables
+## Behavior Control Variable
 
 | Variable | Description | Values |
 |----------|-------------|--------|
-| `NDB_CONFIRM_CHANGES` | Ask for confirmation before creation/modification operations | `true` / `false` |
-| `NDB_PAUSE_ON_ERROR` | Pause and offer options when an operation errors out | `true` / `false` |
-| `NDB_RESPONSE_STYLE` | Response verbosity | `concise`, `verbose`, `structured` |
 | `NDB_CUSTOM_INSTRUCTIONS` | Additional behavioral guidelines, pipe-separated | free text |
 
-### Environment-Specific Presets
+This is the only variable that actually shapes the assistant's behavior: it's appended to the server's `instructions` (see [src/index.ts](../src/index.ts)), which is surfaced to the MCP client at `initialize` time.
+
+### Example Instruction Sets by Environment
 
 **Production** (high security and reliability):
 ```bash
-NDB_CONFIRM_CHANGES=true
-NDB_PAUSE_ON_ERROR=true
-NDB_RESPONSE_STYLE=structured
 NDB_CUSTOM_INSTRUCTIONS="Always recommend clustered deployment for production databases|Include security best practices in recommendations|Verify resource quotas before provisioning|Always mention backup and disaster recovery requirements"
 ```
 
 **Development** (flexibility and speed):
 ```bash
-NDB_CONFIRM_CHANGES=false
-NDB_PAUSE_ON_ERROR=false
-NDB_RESPONSE_STYLE=concise
 NDB_CUSTOM_INSTRUCTIONS="Suggest cost-effective single instance deployments|Recommend PostgreSQL for new applications|Include debugging and monitoring tips|Prioritize development speed over high availability"
 ```
 
 **Testing** (balance of safety and flexibility):
 ```bash
-NDB_CONFIRM_CHANGES=true
-NDB_PAUSE_ON_ERROR=true
-NDB_RESPONSE_STYLE=verbose
 NDB_CUSTOM_INSTRUCTIONS="Document all test scenarios|Include cleanup instructions|Suggest data anonymization for production clones|Recommend automated testing integration"
 ```
 
@@ -113,11 +103,10 @@ Include access control, monitoring requirements, and compliance-specific backup 
 
 ## Environment Variables Override
 
-Override specific settings without editing `.env`:
+Override `NDB_CUSTOM_INSTRUCTIONS` without editing `.env`:
 
 ```bash
-NDB_CONFIRM_CHANGES=false npm start
-NDB_RESPONSE_STYLE=verbose npm start
+NDB_CUSTOM_INSTRUCTIONS="Suggest cost-effective single instance deployments" npm start
 ```
 
 ## Testing Your Configuration
@@ -128,9 +117,6 @@ npm run test:configuration   # Checks .env syntax, validates custom instructions
 See [Testing & Validation](setup-and-configuration.md#testing--validation) for the full test suite (connection, MCP protocol, etc.).
 
 ## Troubleshooting
-
-**Error: "Invalid NDB_RESPONSE_STYLE"**
-- Must be one of: `concise`, `verbose`, `structured`
 
 **Warning: "High number of custom instructions"**
 - Consider consolidating similar instructions; focus on the most important guidelines
