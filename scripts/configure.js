@@ -276,8 +276,6 @@ async function main() {
   envLines.push('');
   envLines.push('# Optional: Connection Settings');
   envLines.push('# NDB_TIMEOUT=30000');
-  envLines.push('# NDB_MAX_RETRIES=3');
-  envLines.push('# NDB_RETRY_DELAY=1000');
   
   envLines.push('');
   envLines.push('# Optional: Debug Logging');

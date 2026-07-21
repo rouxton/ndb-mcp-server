@@ -193,8 +193,6 @@ NDB_PASSWORD=your-password
 # Optional Settings
 NDB_VERIFY_SSL=true
 NDB_TIMEOUT=30000
-NDB_MAX_RETRIES=3
-NDB_RETRY_DELAY=1000
 DEBUG=ndb:*
 ```
 
@@ -208,8 +206,6 @@ DEBUG=ndb:*
 | `NDB_TOKEN` | API token (alternative to username/password) | ➖ | - |
 | `NDB_VERIFY_SSL` | Verify SSL certificates | ➖ | `true` |
 | `NDB_TIMEOUT` | Request timeout in milliseconds | ➖ | `30000` |
-| `NDB_MAX_RETRIES` | Maximum retry attempts | ➖ | `3` |
-| `NDB_RETRY_DELAY` | Delay between retries in milliseconds | ➖ | `1000` |
 | `DEBUG` | Debug logging level | ➖ | - |
 
 ## Multi-Environment Setup
