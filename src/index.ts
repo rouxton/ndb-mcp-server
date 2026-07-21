@@ -1027,7 +1027,8 @@ server.registerTool(
     **Instructions**
     - Provide the timeMachineId of the Time Machine to update.
     - You can change any of these four fields: name, description, SLA, schedule, or tags.
-    - To change a field (except tags), set the corresponding reset<FieldName> parameter to true (e.g., resetName, resetDescription)
+    - To change name or description, also set the corresponding reset<FieldName> parameter to true (e.g., resetName, resetDescription). SLA and schedule are applied automatically when slaId/schedule are provided — no reset flag needed.
+    - If the Time Machine's current SLA is NONE, also provide a schedule: no schedule exists yet in that state, so the API needs one to start taking automated snapshots/logs under the new SLA.
     - Changing SLA will trigger an operation, changing other settings will be done immediately.
     - Changing SLA will remove all previous snapshots, so be careful when modifying this field, and warn the user about potential data loss.
 
@@ -1044,13 +1045,13 @@ server.registerTool(
         monthlySchedule: z.object({ enabled: z.boolean().optional(), dayOfMonth: z.number().optional() }).optional(),
         quartelySchedule: z.object({ enabled: z.boolean().optional(), startMonth: z.string().optional(), dayOfMonth: z.number().optional() }).optional(),
         yearlySchedule: z.object({ enabled: z.boolean().optional(), month: z.string().optional(), dayOfMonth: z.number().optional() }).optional()
-      }).describe('New backup schedule').optional(),
+      }).describe('New backup schedule. Required when changing the SLA away from NONE, since no schedule exists yet in that state.').optional(),
       tags: z.array(z.object({ tagId: z.string().optional(), value: z.string().optional() })).describe('New tags').optional(),
       scheduleId: z.string().optional(),
       resetName: z.boolean().describe('Reset name to its default value').optional(),
       resetDescription: z.boolean().describe('Reset description to its default value').optional(),
-      resetSla: z.boolean().describe('Reset SLA to its default value').optional(),
-      resetSchedule: z.boolean().describe('Reset schedule to its default value').optional()
+      resetSla: z.boolean().describe('Applied automatically when slaId is provided. Only set this manually to reset the SLA to its default without providing a new slaId.').optional(),
+      resetSchedule: z.boolean().describe('Applied automatically when schedule is provided. Only set this manually to reset the schedule to its default without providing a new schedule.').optional()
     },
     annotations: { readOnlyHint: false, destructiveHint: true, idempotentHint: true, openWorldHint: true }
   },
@@ -2947,6 +2948,18 @@ async function handleUpdateTimeMachine(args: any) {
   }
 
   const { timemachine_id, ...data } = result.data;
+
+  // The NDB API only applies slaId/schedule when their matching reset<X> flag is true
+  // (confirmed against docs/apispec21011.json's UpdateTimeMachineModel example, which always
+  // pairs each field with its reset flag). Deriving the flags here means the caller only needs
+  // to supply the field it wants changed, rather than also remembering the paired reset flag.
+  if (data.slaId !== undefined) {
+    data.resetSla = true;
+  }
+  if (data.schedule !== undefined) {
+    data.resetSchedule = true;
+  }
+
   return await ndbClient.patch(`/tms/${timemachine_id}`, data);
 }
 

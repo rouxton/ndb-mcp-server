@@ -427,8 +427,9 @@ Update a time machine's name, description, SLA, schedule, or tags. Changing the 
 
 **Parameters:**
 - `timemachine_id` (required): Time machine UUID
-- `name`, `description`, `slaId`, `schedule`, `tags`, `scheduleId` (optional): New values
-- `resetName`, `resetDescription`, `resetSla`, `resetSchedule` (optional, default `false`): Set to `true` to apply the corresponding new value
+- `name`, `description`, `slaId`, `schedule`, `tags`, `scheduleId` (optional): New values. `schedule` should be provided when changing the SLA away from `NONE`, since no schedule exists yet in that state.
+- `resetName`, `resetDescription` (optional, default `false`): Set to `true` to apply the corresponding new `name`/`description`
+- `resetSla`, `resetSchedule` (optional, default `false`): Applied automatically when `slaId`/`schedule` are provided; only set manually to reset to default without a new value
 
 **Example Usage:**
 ```
