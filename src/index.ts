@@ -1703,6 +1703,54 @@ server.registerTool(
 );
 
 server.registerTool(
+  'update_clone',
+  {
+    description: `Update clone name, description, or tags with precise control over which fields are updated.
+
+    **Key Features:**
+    - Update clone name, description, and/or tags
+    - Control whether to reset fields to default values or keep existing values
+
+    **Parameters:**
+    - **cloneId** (required): Clone ID
+    - **name** (optional): New clone name
+    - **description** (optional): New clone description
+    - **tags** (optional): Array of tags with tagId and value properties
+    - **resetName** (optional, default: false): When true, resets name to the provided value. When false, keeps existing name if not provided
+    - **resetDescription** (optional, default: false): When true, resets description to the provided value. When false, keeps existing description if not provided
+    - **resetTags** (optional, default: false): When true, resets tags to the provided value. When false, keeps existing tags if not provided
+
+    **Returned Fields:**
+    - Full updated clone object with all properties
+
+    **Use Cases:**
+    - Rename a clone for clarity
+    - Update clone description to reflect current purpose
+    - Add or modify tags for better organization
+
+    **Important Notes:**
+    - The reset parameters control the update behavior: set to false to preserve existing values
+    - Tags array should contain objects with tagId and value properties
+    - Tags must exist in NDB before they can be assigned to clones
+    `,
+    inputSchema: {
+      cloneId: z.string().describe('Clone ID'),
+      name: z.string().describe('New clone name').optional(),
+      description: z.string().describe('New clone description').optional(),
+      tags: z.array(z.object({
+        tagId: z.string().describe('Tag ID'),
+        value: z.string().describe('Tag value')
+      })).describe('Clone tags').optional(),
+      resetName: z.boolean().describe('Reset name to the provided value. When false, keeps existing name if not provided').default(false),
+      resetDescription: z.boolean().describe('Reset description to the provided value. When false, keeps existing description if not provided').default(false),
+      resetTags: z.boolean().describe('Reset tags to the provided value. When false, keeps existing tags if not provided').default(false)
+    },
+    annotations: { readOnlyHint: false, destructiveHint: true, idempotentHint: true, openWorldHint: true }
+  },
+  makeToolHandler(handleUpdateClone)
+);
+
+server.registerTool(
   'delete_clone',
   {
     description: `Delete a clone
@@ -2851,6 +2899,18 @@ async function handleRefreshClone(args: any) {
     latestSnapshot: args.latestSnapshot || false
   };
   return await ndbClient.post(`/clones/${args.cloneId}/refresh`, data);
+}
+
+async function handleUpdateClone(args: any) {
+  const data: any = {
+    name: args.name,
+    description: args.description,
+    tags: args.tags,
+    resetName: args.resetName !== undefined ? args.resetName : false,
+    resetDescription: args.resetDescription !== undefined ? args.resetDescription : false,
+    resetTags: args.resetTags !== undefined ? args.resetTags : false
+  };
+  return await ndbClient.patch(`/clones/${args.cloneId}`, data);
 }
 
 async function handleDeleteClone(args: any) {

@@ -336,6 +336,22 @@ Refresh test clone with latest production data
 Update clone to yesterday's snapshot
 ```
 
+### `update_clone`
+Update clone properties like name, description, or tags.
+
+**Parameters:**
+- `cloneId` (required): Clone UUID
+- `name` (optional): New clone name
+- `description` (optional): New description
+- `tags` (optional): Array of tag objects
+- `resetName`, `resetDescription`, `resetTags` (optional, default `false`): Clear the corresponding field instead of setting a new value
+
+**Example Usage:**
+```
+Rename clone to 'dev-test-v2'
+Update clone description and add environment tags
+```
+
 ### `delete_clone`
 Delete/deregister a clone.
 
