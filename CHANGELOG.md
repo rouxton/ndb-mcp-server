@@ -12,6 +12,7 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 - `update_dbserver_credentials` tool (rotate the OS username/password or SSH key pair NDB uses to access a database server VM)
 - `trigger_log_catchup` tool (on-demand log catchup for a time machine, ahead of the regular schedule)
 - `scale_dbserver` tool (vertically scale a database server up/down via a Compute Profile)
+- `update_alert` tool (resolve and/or acknowledge one or more alerts)
 
 ## [1.4.0] - 2026-07-21
 

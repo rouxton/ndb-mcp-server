@@ -586,6 +586,41 @@ server.registerTool(
 );
 
 server.registerTool(
+  'update_alert',
+  {
+    description: `Resolve and/or acknowledge one or more alerts.
+
+    **Key Features:**
+    - Applies the same resolved/acknowledged state to every alert ID provided
+    - Supports resetting resolved/acknowledged back to their default (unresolved/unacknowledged) state
+
+    **Parameters:**
+    - **alertIds** (required): One or more alert IDs to update
+    - **resolved** (optional): Mark the alert(s) as resolved
+    - **resetResolved** (optional, default: false): Reset the resolved state back to its default instead of setting it
+    - **acknowledged** (optional): Mark the alert(s) as acknowledged
+    - **resetAcknowledged** (optional, default: false): Reset the acknowledged state back to its default instead of setting it
+
+    **Returned Fields:**
+    - Full updated alert object(s)
+
+    **Use Cases:**
+    - Acknowledge a batch of alerts after triage
+    - Resolve an alert once its underlying issue has been fixed
+    `,
+    inputSchema: {
+      alertIds: z.array(z.string()).min(1).describe('One or more alert IDs to update'),
+      resolved: z.boolean().describe('Mark the alert(s) as resolved').optional(),
+      resetResolved: z.boolean().describe('Reset the resolved state back to its default instead of setting it').default(false),
+      acknowledged: z.boolean().describe('Mark the alert(s) as acknowledged').optional(),
+      resetAcknowledged: z.boolean().describe('Reset the acknowledged state back to its default instead of setting it').default(false)
+    },
+    annotations: { readOnlyHint: false, destructiveHint: false, idempotentHint: true, openWorldHint: true }
+  },
+  makeToolHandler(handleUpdateAlert)
+);
+
+server.registerTool(
   'list_users',
   {
     description: `Get all NDB users. Filtering is done using valueType and value fields, which are used to filter the response sent by the NDB API, for flexible filtering.
@@ -3550,6 +3585,17 @@ async function handleListAlerts(args: any) {
 // Get full details for a single alert by alertId
 async function handleGetAlert(args: any) {
   return await ndbClient.get(`/alerts/${args.alertId}`);
+}
+
+async function handleUpdateAlert(args: any) {
+  const payload = args.alertIds.map((id: string) => ({
+    id,
+    resolved: args.resolved,
+    resetResolved: args.resetResolved || false,
+    acknowledged: args.acknowledged,
+    resetAcknowledged: args.resetAcknowledged || false
+  }));
+  return await ndbClient.put('/alerts', payload);
 }
 
 // List all NDB users with advanced filtering using valueType/value

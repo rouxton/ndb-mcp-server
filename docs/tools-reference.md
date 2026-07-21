@@ -798,6 +798,22 @@ Show details for critical alert
 Get alert resolution history
 ```
 
+### `update_alert`
+Resolve and/or acknowledge one or more alerts. The same resolved/acknowledged state is applied to every alert ID provided.
+
+**Parameters:**
+- `alertIds` (required): One or more alert IDs to update
+- `resolved` (optional): Mark the alert(s) as resolved
+- `resetResolved` (optional, default `false`): Reset the resolved state back to its default instead of setting it
+- `acknowledged` (optional): Mark the alert(s) as acknowledged
+- `resetAcknowledged` (optional, default `false`): Reset the acknowledged state back to its default instead of setting it
+
+**Example Usage:**
+```
+Acknowledge alert abc123
+Resolve alerts abc123 and def456 after fixing the underlying issue
+```
+
 ## User Management Tools
 
 ### `list_users`
