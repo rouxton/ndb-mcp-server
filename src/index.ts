@@ -1561,6 +1561,41 @@ server.registerTool(
 );
 
 server.registerTool(
+  'scale_dbserver',
+  {
+    description: `Vertically scale a database server (scale up or down) by applying a Compute Profile.
+
+    **Key Features:**
+    - Scale up or down using an existing Compute Profile — use list_profiles with type=Compute to find candidate profile IDs
+    - Returns an asynchronous NDB operation; the resize is not immediate
+
+    **Parameters:**
+    - **dbserverId** (required): Database server ID
+    - **targetComputeProfileId** (required): ID of the Compute Profile to apply
+
+    **Returned Fields:**
+    - This is an asynchronous NDB operation — use get_operation with the returned operationId to track completion
+
+    **Important Notes:**
+    - Depending on the database engine, applying the new compute profile may involve a VM reboot / brief downtime
+    - Creating a new Compute Profile first (via NDB UI or profile management) is required if no existing profile matches the target sizing
+
+    **Parameter: requiresUserValidation**
+    - Default: true (requires explicit user validation)
+    - While true, returns the operation details for review instead of executing
+    - Must be explicitly set to false, after user confirmation, to actually scale the database server
+    `,
+    inputSchema: {
+      dbserverId: z.string().describe('Database server ID'),
+      targetComputeProfileId: z.string().describe('ID of the Compute Profile to apply'),
+      requiresUserValidation: z.boolean().describe('When true (default), returns the operation details for review instead of executing. Must be explicitly set to false, after user confirmation, to actually scale the database server.').default(true)
+    },
+    annotations: { readOnlyHint: false, destructiveHint: true, idempotentHint: true, openWorldHint: true }
+  },
+  makeToolHandler(handleScaleDbserver)
+);
+
+server.registerTool(
   'delete_dbserver',
   {
     description: `Deregister a database server from NDB, either by unregistering it (metadata only, VM untouched) or by physically deleting the VM and its storage. delete and remove are mutually exclusive.
@@ -2870,6 +2905,22 @@ async function handleUpdateDbserverCredentials(args: any) {
     sshPublicKey: args.sshPublicKey
   };
   return await ndbClient.post(`/dbservers/${args.dbserverId}/creds`, data);
+}
+
+async function handleScaleDbserver(args: any) {
+  if (args.requiresUserValidation !== false) {
+    return {
+      status: 'user_validation_required',
+      message: 'This vertically scales the database server and may involve a VM reboot / brief downtime. Review the details below and resubmit with requiresUserValidation=false to proceed.',
+      operation: 'scale_dbserver',
+      parameters: { dbserverId: args.dbserverId, targetComputeProfileId: args.targetComputeProfileId }
+    };
+  }
+
+  const data = {
+    targetComputeProfileId: args.targetComputeProfileId
+  };
+  return await ndbClient.post(`/dbservers/${args.dbserverId}/scale`, data);
 }
 
 async function handleDeleteDbserver(args: any) {

@@ -266,6 +266,20 @@ Rotate the SSH key NDB uses for database server 'sales-prod-01'
 Update the OS password NDB uses to manage dbserver abc123
 ```
 
+### `scale_dbserver`
+Vertically scale a database server (up or down) by applying a Compute Profile. Returns an asynchronous NDB operation, not the updated dbserver object — use `get_operation` to track completion. Use `list_profiles` with `type=Compute` to find candidate profile IDs.
+
+**Parameters:**
+- `dbserverId` (required): Database server ID
+- `targetComputeProfileId` (required): ID of the Compute Profile to apply
+- `requiresUserValidation` (optional, default `true`): While true, returns the operation details for review instead of executing; must be explicitly set to `false` after user confirmation to actually scale the database server
+
+**Example Usage:**
+```
+Scale up database server 'sales-prod-01' to the large compute profile
+Scale down dbserver abc123 after the load test
+```
+
 ### `delete_dbserver`
 Deregister (and optionally delete) a database server from NDB.
 
