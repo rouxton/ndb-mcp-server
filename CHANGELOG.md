@@ -13,6 +13,7 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 - `trigger_log_catchup` tool (on-demand log catchup for a time machine, ahead of the regular schedule)
 - `scale_dbserver` tool (vertically scale a database server up/down via a Compute Profile)
 - `update_alert` tool (resolve and/or acknowledge one or more alerts)
+- `extend_database_storage` tool (add storage capacity to a database's data disk(s); undocumented in NDB's API spec, reverse-engineered from the GUI's "Extend Storage" action)
 
 ## [1.4.0] - 2026-07-21
 

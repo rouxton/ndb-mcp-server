@@ -162,6 +162,24 @@ Restore database 'sales-prod' to yesterday at 14:00 GMT
 Restore database from snapshot abc123 to the same location
 ```
 
+### `extend_database_storage`
+Add storage capacity to a database's data disk(s), without downtime. Additive and one-way — the added space cannot be shrunk back through this tool. Returns an asynchronous NDB operation — use `get_operation` to track completion.
+
+**Note:** not in NDB's published API spec (`docs/apispec21011.json`) — exposed by the NDB GUI's "Extend Storage" action; behavior is inferred from a captured GUI request (`POST /databases/{id}/update/extend-storage`), not official documentation.
+
+**Parameters:**
+- `databaseId` (required): Database ID
+- `dataStorageSizeGb` (required): Additional storage to add, in GB (on top of the current size, not the resulting total)
+- `workingDir` (optional, default `/tmp`): Working directory on the database server used during the operation
+- `preScriptCmd` / `postScriptCmd` (optional): Commands to run before/after extending storage
+- `requiresUserValidation` (optional, default `true`): While true, returns the operation details for review instead of executing; must be explicitly set to `false` after user confirmation to actually extend the database's storage
+
+**Example Usage:**
+```
+Add 100GB of storage to database 'sales-prod'
+Extend the data disk on database abc123 by 50GB
+```
+
 ## Database Server Tools
 
 ### `list_dbservers`

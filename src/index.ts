@@ -2279,6 +2279,51 @@ server.registerTool(
   makeToolHandler(handleRestoreDatabase)
 );
 
+// extend_database_storage has no entry in docs/apispec21011.json — it's exposed by the NDB GUI
+// ("Extend Storage") but absent from the OpenAPI spec. Confirmed working against a real NDB
+// instance from a captured GUI request (POST /databases/{id}/update/extend-storage). The spec
+// being silent about it doesn't mean it doesn't exist — see the caveat this taught us.
+server.registerTool(
+  'extend_database_storage',
+  {
+    description: `Add storage capacity to a database's data disk(s), without downtime.
+
+    **Key Features:**
+    - Extends the database's data storage by the given amount, on top of its current size
+
+    **Parameters:**
+    - **databaseId** (required): Database ID
+    - **dataStorageSizeGb** (required): Additional storage to add, in GB (on top of the current size, not the resulting total)
+    - **workingDir** (optional, default '/tmp'): Working directory on the database server used during the operation
+    - **preScriptCmd** (optional): Command to run before extending storage
+    - **postScriptCmd** (optional): Command to run after extending storage
+
+    **Returned Fields:**
+    - This is an asynchronous NDB operation — use get_operation with the returned operationId to track completion
+
+    **Important Notes:**
+    - Not in NDB's published API spec — exposed by the NDB GUI's "Extend Storage" action; behavior is inferred from a captured GUI request, not official documentation
+    - Requires enough free space on the underlying storage container
+    - This is an additive, one-way operation — storage cannot be shrunk back through this tool
+
+    **Parameter: requiresUserValidation**
+    - Default: true (requires explicit user validation)
+    - While true, returns the operation details for review instead of executing
+    - Must be explicitly set to false, after user confirmation, to actually extend the database's storage
+    `,
+    inputSchema: {
+      databaseId: z.string().describe('Database ID'),
+      dataStorageSizeGb: z.number().describe('Additional storage to add, in GB (on top of the current size, not the resulting total)'),
+      workingDir: z.string().describe('Working directory on the database server used during the operation').default('/tmp'),
+      preScriptCmd: z.string().describe('Command to run before extending storage').default(''),
+      postScriptCmd: z.string().describe('Command to run after extending storage').default(''),
+      requiresUserValidation: z.boolean().describe('When true (default), returns the operation details for review instead of executing. Must be explicitly set to false, after user confirmation, to actually extend the database\'s storage.').default(true)
+    },
+    annotations: { readOnlyHint: false, destructiveHint: true, idempotentHint: false, openWorldHint: true }
+  },
+  makeToolHandler(handleExtendDatabaseStorage)
+);
+
 // Function to generate contextual suggestions for all profile types
 async function generateSuggestions(
   args: any, 
@@ -2744,6 +2789,37 @@ async function handleRestoreDatabase(args: any) {
   }
 
   return await ndbClient.post(`/databases/${data.databaseId}/restore`, payload);
+}
+
+async function handleExtendDatabaseStorage(args: any) {
+  if (args.requiresUserValidation !== false) {
+    return {
+      status: 'user_validation_required',
+      message: 'This adds storage capacity to the database and cannot be undone (the added space cannot be shrunk back through this tool). Review the details below and resubmit with requiresUserValidation=false to proceed.',
+      operation: 'extend_database_storage',
+      parameters: {
+        databaseId: args.databaseId,
+        dataStorageSizeGb: args.dataStorageSizeGb,
+        workingDir: args.workingDir || '/tmp',
+        preScriptCmd: args.preScriptCmd || '',
+        postScriptCmd: args.postScriptCmd || ''
+      }
+    };
+  }
+
+  // applicationType must match the database's own engine type (e.g. postgres_database)
+  const database = await ndbClient.get(`/databases/${args.databaseId}`, { 'value-type': 'id' });
+
+  const data = {
+    actionArguments: [
+      { name: 'working_dir', value: args.workingDir || '/tmp' },
+      { name: 'pre_script_cmd', value: args.preScriptCmd || '' },
+      { name: 'post_script_cmd', value: args.postScriptCmd || '' },
+      { name: 'data_storage_size', value: args.dataStorageSizeGb }
+    ],
+    applicationType: database.type
+  };
+  return await ndbClient.post(`/databases/${args.databaseId}/update/extend-storage`, data);
 }
 
 
