@@ -7,6 +7,13 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+## [1.4.0] - 2026-07-21
+
+### Changed
+- Internal migration from the Server implementation to McpServer (Zod
+  schemas, native MCP annotations). No interface change for exposed tools —
+  bumped MINOR because of the significant structural code change.
+
 ## [1.3.0] - 2026-07-20
 
 This release consolidates everything that shipped between the initial `1.0.0`
