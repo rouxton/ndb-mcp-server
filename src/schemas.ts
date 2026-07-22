@@ -42,8 +42,18 @@ const QuartelyScheduleSchema = z.object({
   dayOfMonth: z.number().optional().default(1)
 });
 
+// WORKAROUND: confirmed NDB bug — restoring a snapshot fails when the time
+// machine's schedule has every sub-schedule at enabled:false (NDB can't stop
+// a time machine it considers to have no schedule at all). Defaulting just
+// yearlySchedule.enabled to true (instead of false) sidesteps it: if the
+// caller omits `enabled` here, they get an enabled yearly schedule instead of
+// a fully-disabled one. This applies regardless of SLA rather than being
+// scoped to SLA=None, on the reasoning that an SLA with no yearlyRetention
+// configured won't act on it anyway, so the default is a no-op in that case.
+// Callers that explicitly set `enabled` (true or false) are never overridden.
+// Remove this default flip if/when NDB fixes the underlying bug.
 const YearlyScheduleSchema = z.object({
-  enabled: z.boolean().default(false),
+  enabled: z.boolean().default(true),
   month: z.string().optional().default("December"),
   dayOfMonth: z.number().optional().default(31)
 });

@@ -1108,7 +1108,7 @@ server.registerTool(
         weeklySchedule: z.object({ enabled: z.boolean().optional(), dayOfWeek: z.string().optional() }).optional(),
         monthlySchedule: z.object({ enabled: z.boolean().optional(), dayOfMonth: z.number().optional() }).optional(),
         quartelySchedule: z.object({ enabled: z.boolean().optional(), startMonth: z.string().optional(), dayOfMonth: z.number().optional() }).optional(),
-        yearlySchedule: z.object({ enabled: z.boolean().optional(), month: z.string().optional(), dayOfMonth: z.number().optional() }).optional()
+        yearlySchedule: z.object({ enabled: z.boolean().describe('Defaults to true if omitted (workaround for an NDB bug where an all-disabled schedule breaks restores; harmless when the SLA has no yearly retention). Set explicitly to override.').optional(), month: z.string().optional(), dayOfMonth: z.number().optional() }).optional()
       }).describe('New backup schedule. Required when changing the SLA away from NONE, since no schedule exists yet in that state.').optional(),
       tags: z.array(z.object({ tagId: z.string().optional(), value: z.string().optional() })).describe('New tags').optional(),
       scheduleId: z.string().optional(),
@@ -2119,7 +2119,7 @@ server.registerTool(
           weeklySchedule: z.object({ enabled: z.boolean().optional(), dayOfWeek: z.string().optional() }).optional(),
           monthlySchedule: z.object({ enabled: z.boolean().optional(), dayOfMonth: z.number().optional() }).optional(),
           quartelySchedule: z.object({ enabled: z.boolean().optional(), startMonth: z.string().optional(), dayOfMonth: z.number().optional() }).optional(),
-          yearlySchedule: z.object({ enabled: z.boolean().optional(), month: z.string().optional(), dayOfMonth: z.number().optional() }).optional()
+          yearlySchedule: z.object({ enabled: z.boolean().describe('Defaults to true if omitted (workaround for an NDB bug where an all-disabled schedule breaks restores; harmless when the SLA has no yearly retention). Set explicitly to override.').optional(), month: z.string().optional(), dayOfMonth: z.number().optional() }).optional()
         }).optional(),
         tags: z.array(z.object({ tagId: z.string().optional(), value: z.string().optional() })).optional(),
         autoTuneLogDrive: z.boolean().optional()

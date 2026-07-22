@@ -7,6 +7,9 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+### Fixed
+- Workaround for a confirmed NDB bug: restoring a snapshot fails when a time machine's schedule has every sub-schedule set to `enabled:false` (NDB can't stop a time machine it considers to have no schedule). `yearlySchedule.enabled` now defaults to `true` instead of `false` when a caller omits it, in both `provision_database`'s `timeMachineInfo.schedule` and `update_time_machine`'s `schedule` (they share the same underlying schema). Applied as a general default rather than scoped to SLA=None, since an SLA without yearly retention configured won't act on it anyway. Callers that explicitly set `enabled` are never overridden. Temporary — remove once NDB fixes the underlying bug.
+
 ### Added
 - `update_clone` tool (mirrors `update_database`/`update_dbserver`)
 - `update_dbserver_credentials` tool (rotate the OS username/password or SSH key pair NDB uses to access a database server VM)
