@@ -64,7 +64,13 @@ const ScheduleSchema = z.object({
   weeklySchedule: WeeklyScheduleSchema.optional(),
   monthlySchedule: MonthlyScheduleSchema.optional(),
   quartelySchedule: QuartelyScheduleSchema.optional(),
-  yearlySchedule: YearlyScheduleSchema.optional()
+  // WORKAROUND (cont'd, see YearlyScheduleSchema above): .default({}) instead
+  // of .optional() so that when the caller omits yearlySchedule entirely
+  // (not just its `enabled` field), Zod still parses an empty object through
+  // YearlyScheduleSchema and applies its enabled:true default. With plain
+  // .optional(), a missing key short-circuits before that inner default ever
+  // runs, which is what let an all-null schedule slip through in testing.
+  yearlySchedule: YearlyScheduleSchema.default({})
 });
 
 const TimeMachineInfoSchema = z.object({
