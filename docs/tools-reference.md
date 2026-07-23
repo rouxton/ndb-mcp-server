@@ -76,7 +76,7 @@ Create a new database instance. Only `databaseType` and `name` are actually requ
 
 **Parameters:**
 - `databaseType` (required): Engine type - `postgres_database`, `mysql_database`, `oracle_database`, `sqlserver_database`, `mariadb_database`, `saphana_database`, `mongodb_database`
-- `name` (required): Database instance name
+- `name` (required): Logical NDB entity name (metadata only) — independent from the physical database name(s) inside the engine, see `actionArguments` below
 - `createDbserver` (optional): Whether to provision a new database server or use an existing one
 - `clustered` (optional): Clustered deployment where supported (Oracle RAC, PostgreSQL cluster, SQL Server Always On/FCI, MySQL cluster)
 - `nodeCount` / `nodes` (optional): Clustered deployment node configuration
@@ -88,7 +88,7 @@ Create a new database instance. Only `databaseType` and `name` are actually requ
 - `sshPublicKey` (optional): SSH public key for the new database server
 - `autoTuneStagingDrive` (optional): Auto-tune staging drive sizing
 - `timeMachineInfo` (optional): Time machine schedule/SLA configuration
-- `actionArguments` (optional): Additional engine-specific configuration parameters
+- `actionArguments` (optional): Additional engine-specific configuration parameters, e.g. `database_names` for the physical database name(s) in the engine (comma-separated, independent from `name` — a single NDB entity can hold several physical databases). Each property's exact format constraint (`regex`) is returned in the tool's own `engineSpecific`/`missingParameters` response; the tool also re-validates every value against it before provisioning
 - `requiresUserValidation` (optional, default `true`): While true, returns suggested parameters for review instead of provisioning; must be explicitly set to `false` after the user approves every parameter to actually provision
 - `testMode` (optional): Return the payload that would be sent to the API without provisioning anything, for previewing a request
 

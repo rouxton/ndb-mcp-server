@@ -30,6 +30,7 @@ export interface EngineParameter {
   description: string;
   type: string;
   defaultValue: string | undefined;
+  regex: string | undefined;
 }
 
 export interface ParameterClassification {

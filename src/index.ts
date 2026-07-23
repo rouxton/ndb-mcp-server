@@ -2072,6 +2072,8 @@ server.registerTool(
 
     **Minimal start parameters:** databaseType, name, createDbserver — everything else is suggested by the tool based on the environment.
 
+    **Naming: logical vs physical.** \`name\` is the logical NDB entity name (metadata only, accepts hyphens, has no constraint from the engine). It is entirely independent from the physical database name(s) inside the engine, set via engine-specific \`actionArguments\` (e.g. \`database_names\` for PostgreSQL/MySQL/MariaDB, comma-separated) — a single logical NDB entity can hold several physical databases. Never derive one from the other (e.g. do not turn \`name\`'s hyphens into underscores to build \`database_names\`). When recreating a database that previously existed, ask the user for the original physical database name(s) explicitly rather than guessing from the new \`name\`. Each engine-specific actionArgument's exact format constraint (as a \`regex\`) is returned by this tool in \`engineSpecific.required\`/\`optional\` (or in \`missingParameters\` for a first call) — check it before setting a value instead of guessing, and the tool re-validates every actionArgument against that same regex right before provisioning.
+
     **Profile types:** Software (engine version, e.g. PostgreSQL 15.5), Compute (CPU/RAM/storage sizing), Network (VLAN/IP), Database Parameter (engine tuning, e.g. shared_buffers). Time machine settings (schedule, SLA) control backup frequency and retention — simpler schedules for development, more frequent backups and longer retention for production; enable continuous backups only if the chosen SLA requires them.
 
     **Parameter: requiresUserValidation**
@@ -2087,7 +2089,7 @@ server.registerTool(
     `,
     inputSchema: {
       databaseType: z.enum(['oracle_database', 'postgres_database', 'sqlserver_database', 'mariadb_database', 'mysql_database', 'mongodb_database', 'saphana_database']).optional(),
-      name: z.string().optional(),
+      name: z.string().describe("Logical NDB entity name (metadata only). Independent from the physical database name(s) inside the engine (set via actionArguments, e.g. database_names) — never derive one from the other.").optional(),
       createDbserver: z.boolean().optional(),
       clustered: z.boolean().optional(),
       nodes: z.array(z.object({
@@ -2127,7 +2129,7 @@ server.registerTool(
       actionArguments: z.array(z.object({
         name: z.string().optional(),
         value: z.union([z.string(), z.number(), z.boolean()]).optional()
-      })).optional(),
+      })).describe("Engine-specific properties, e.g. database_names (physical database name(s) in the engine, comma-separated — independent from the top-level name). Check engineSpecific.required/optional in this tool's own response for the exact regex/description of each property before setting a value.").optional(),
       nodeCount: z.number().optional(),
       nxClusterId: z.string().optional(),
       dbserverId: z.string().optional(),
@@ -2546,7 +2548,8 @@ async function validateParameters(
         value: value,
         description: prop.description || '',
         type: prop.type || 'string',
-        defaultValue: prop.default_value
+        defaultValue: prop.default_value,
+        regex: prop.regex
       };
       
       if (prop.required === 'Y') {
@@ -2689,11 +2692,11 @@ async function handleProvisionDatabase(args: any) {
   }
 
   // If all parameters are present and user validation is not required, proceed with provisioning
-  return await executeProvisionDatabase(args, args.testMode);
+  return await executeProvisionDatabase(args, args.testMode, inputFile);
 }
 
 // Function to execute provisioning with all parameters and testMode
-async function executeProvisionDatabase(args: any, testMode?: boolean) {
+async function executeProvisionDatabase(args: any, testMode?: boolean, inputFile?: any) {
   // Validate args using zod schema
   const result = ProvisionDatabaseRequestSchema.safeParse(args);
   if (!result.success) {
@@ -2702,7 +2705,39 @@ async function executeProvisionDatabase(args: any, testMode?: boolean) {
       errors: result.error.errors
     };
   }
-  
+
+  // Validate engine-specific actionArguments against NDB's own regex constraints
+  // (from the provision input-file), so a malformed value surfaces a clear error
+  // here instead of an opaque NDB API failure.
+  if (inputFile?.properties && Array.isArray(result.data.actionArguments)) {
+    const regexErrors: { parameter: string; value: unknown; regex: string; description?: string }[] = [];
+    for (const arg of result.data.actionArguments) {
+      const prop = inputFile.properties.find((p: any) => p.name === arg.name);
+      if (!prop?.regex || arg.value === undefined || arg.value === null) continue;
+      let matches: boolean;
+      try {
+        matches = new RegExp(prop.regex).test(String(arg.value));
+      } catch {
+        continue; // NDB-provided regex isn't valid JS syntax — skip rather than false-fail
+      }
+      if (!matches) {
+        regexErrors.push({
+          parameter: arg.name,
+          value: arg.value,
+          regex: prop.regex,
+          description: prop.description || prop.display_name
+        });
+      }
+    }
+    if (regexErrors.length > 0) {
+      return {
+        status: 'validation_error',
+        message: 'One or more actionArguments do not match the format required by NDB.',
+        errors: regexErrors
+      };
+    }
+  }
+
   // Remove MCP-specific control parameters before sending to API
   const { requiresUserValidation, testMode: _schemaTestMode, ...apiData } = result.data;
 

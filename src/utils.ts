@@ -267,7 +267,8 @@ export async function validateAndCollectMissingParams(args: any, inputFile: any,
             description: prop.description || prop.display_name,
             type: 'engine_specific',
             engineProperty: true,
-            defaultValue: prop.default_value
+            defaultValue: prop.default_value,
+            regex: prop.regex
           });
         }
       }
