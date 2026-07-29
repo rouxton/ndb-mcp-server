@@ -20,27 +20,36 @@ print_error() { echo -e "${RED}❌ $1${NC}"; }
 
 # Function to check prerequisites
 check_prerequisites() {
-    # Check if .env file exists
-    if [[ ! -f ".env" ]]; then
-        print_error "Configuration file .env not found"
-        print_info "Please run './scripts/setup.sh' or 'npm run configure' first"
+    local env_file="$1"
+
+    # Check if the target env file exists
+    if [[ ! -f "$env_file" ]]; then
+        print_error "Configuration file $env_file not found"
+        if [[ "$env_file" == ".env" ]]; then
+            print_info "Please run './scripts/setup.sh' or 'npm run configure' first"
+        else
+            print_info "Please run 'npm run configure' and enter the matching environment name first"
+        fi
         exit 1
     fi
-    
+
     # Check if dist/index.js exists
     if [[ ! -f "dist/index.js" ]]; then
         print_error "Built server not found at dist/index.js"
         print_info "Please run 'npm run build' first"
         exit 1
     fi
-    
+
     print_success "Prerequisites met"
 }
 
 # Function to configure Claude Desktop
 configure_claude_desktop() {
-    print_info "Configuring Claude Desktop integration..."
-    
+    local env_file="$1"
+    local server_key="$2"
+
+    print_info "Configuring Claude Desktop integration (server entry: $server_key)..."
+
     local project_path=$(pwd)
     local config_dir=""
     local config_file=""
@@ -81,6 +90,8 @@ const path = require('path');
 
 const configFile = process.argv[2];
 const projectPath = process.argv[3];
+const envFile = process.argv[4];
+const serverKey = process.argv[5];
 
 try {
     let config = {};
@@ -90,15 +101,15 @@ try {
             config = JSON.parse(content);
         }
     }
-    
+
     if (!config.mcpServers) {
         config.mcpServers = {};
     }
-    
-    // Get environment variables from .env file
-    const envPath = path.join(projectPath, '.env');
+
+    // Get environment variables from the target .env file
+    const envPath = path.join(projectPath, envFile);
     const envVars = {};
-    
+
     if (fs.existsSync(envPath)) {
         const envContent = fs.readFileSync(envPath, 'utf8');
         envContent.split('\n').forEach(line => {
@@ -110,18 +121,20 @@ try {
             }
         });
     }
-    
+
     // Ensure all environment variables are written without extra quotes
     Object.keys(envVars).forEach(key => {
         envVars[key] = envVars[key].replace(/^"|"$/g, '');
     });
-    
-    config.mcpServers.ndb = {
+
+    // Only this named entry is added/replaced; other existing mcpServers entries
+    // (including other NDB environments configured previously) are left untouched.
+    config.mcpServers[serverKey] = {
         command: "node",
         args: [path.join(projectPath, "dist", "index.js")],
         env: envVars
     };
-    
+
     fs.writeFileSync(configFile, JSON.stringify(config, null, 2));
     console.log('Claude Desktop configuration updated successfully');
 } catch (error) {
@@ -129,10 +142,11 @@ try {
     process.exit(1);
 }
 EOF
-    
-    if node /tmp/update_claude_config.js "$config_file" "$project_path"; then
+
+    if node /tmp/update_claude_config.js "$config_file" "$project_path" "$env_file" "$server_key"; then
         print_success "Claude Desktop configuration updated"
         print_info "Configuration file: $config_file"
+        print_info "Server entry: $server_key"
     else
         print_error "Failed to update Claude Desktop configuration"
         print_info "Please configure manually using the documentation"
@@ -145,13 +159,19 @@ EOF
 
 # Function to display final instructions
 show_final_instructions() {
+    local server_key="$1"
+
     echo
     print_success "🎉 Claude Desktop configuration completed!"
     echo
     print_info "Next steps:"
     echo "  1. 🔄 Restart Claude Desktop to load the new configuration"
     echo "  2. 💬 Start a new conversation with Claude"
-    echo "  3. 🧪 Try: 'List all databases in NDB'"
+    if [[ "$server_key" == "ndb" ]]; then
+        echo "  3. 🧪 Try: 'List all databases in NDB'"
+    else
+        echo "  3. 🧪 Try: 'Using $server_key, list all databases'"
+    fi
     echo "  4. 📖 Check the documentation for more examples"
     echo
     print_warning "Important: You must restart Claude Desktop for changes to take effect"
@@ -165,20 +185,29 @@ show_final_instructions() {
 
 # Main function
 main() {
+    local env_name="${1:-}"
+    local env_file=".env"
+    local server_key="ndb"
+
+    if [[ -n "$env_name" ]]; then
+        env_file=".env.$env_name"
+        server_key="ndb-$env_name"
+    fi
+
     echo
     print_info "🔧 Configuring Claude Desktop for NDB MCP Server..."
     echo
-    
+
     # Check prerequisites
-    check_prerequisites
+    check_prerequisites "$env_file"
     echo
-    
+
     # Configure Claude Desktop
-    configure_claude_desktop
+    configure_claude_desktop "$env_file" "$server_key"
     echo
-    
+
     # Show final instructions
-    show_final_instructions
+    show_final_instructions "$server_key"
 }
 
 # Run main function

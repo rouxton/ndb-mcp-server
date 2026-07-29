@@ -32,9 +32,17 @@ import {
 // is passed to the SDK via the `instructions` option, negotiated during initialize.
 const customInstructionsConfig = loadCustomInstructions();
 
+// Set by the configuration wizard for named (non-default) environments, so a server
+// process can identify which NDB environment it's connected to when several are
+// configured as separate MCP server entries (each process only ever knows its own).
+const environmentName = process.env.NDB_ENVIRONMENT_NAME;
+const environmentLine = environmentName
+  ? `\nThis server instance is connected to the NDB environment named "${environmentName}".\n`
+  : '';
+
 const serverInstructions = `NDB MCP Server for managing Nutanix Database Service (NDB) with custom instructions support.
 It provides multiple tools to manage databases, clones, snapshots, and infrastructure through natural language commands.
-
+${environmentLine}
 Custom Instructions Support:
 - Supports custom behavioral instructions via environment variables
 
@@ -56,6 +64,7 @@ Instructions:
 - When a read-only request is ambiguous about scope (e.g. "databases on this server" could mean original databases only, clones only, or both — see list_dbservers/get_dbserver's independent loadDatabases/loadClones flags), ask the user to confirm the intended scope before querying with a default that silently narrows it. A silently incomplete answer (e.g. omitting all clones because loadClones wasn't set) is worse than one extra clarifying question.
 - Follow any custom instructions listed below.
 - When a password or sensitive information is required, always ask the user to provide it and generate one only if he askes for it
+- If more than one NDB MCP server is connected at once (e.g. separate dev/staging/prod environments, each its own server process), and the user's request doesn't say which one to use, ask which environment before proceeding — never pick one silently, even if one seems like a reasonable default.
 
 ${generateSystemPrompt(customInstructionsConfig)}
 `;

@@ -207,6 +207,7 @@ DEBUG=ndb:*
 | `NDB_VERIFY_SSL` | Verify SSL certificates | ➖ | `true` |
 | `NDB_TIMEOUT` | Request timeout in milliseconds | ➖ | `30000` |
 | `DEBUG` | Debug logging level | ➖ | - |
+| `NDB_ENVIRONMENT_NAME` | Label for this environment, set automatically by the wizard for named (non-default) environments; surfaced to the assistant so it can identify which environment a given server instance is connected to | ➖ | - |
 
 ## Multi-Environment Setup
 
@@ -299,28 +300,20 @@ Once configured, you can specify which environment to use in your conversations:
 
 #### Validate Each Environment
 
-```bash
-# Test development environment
-cp .env.dev .env
-npm run test:connection
-
-# Test production environment
-cp .env.prod .env
-npm run test:connection
-
-# Test staging environment
-cp .env.staging .env
-npm run test:connection
-```
-
-#### Environment-Specific Testing
+`npm run test:connection` prompts for an environment name and loads `.env.<name>` directly — no need to copy any file over `.env`:
 
 ```bash
-# Test specific environment file directly
-NODE_ENV=development npm run test:connection
-NODE_ENV=production npm run test:connection
-NODE_ENV=staging npm run test:connection
+npm run test:connection
+# Environnement à tester (laisser vide pour ".env") : dev
+
+npm run test:connection
+# Environnement à tester (laisser vide pour ".env") : prod
+
+npm run test:connection
+# Environnement à tester (laisser vide pour ".env") : staging
 ```
+
+Leaving the prompt empty tests the default `.env`. To validate every `.env.*` file in one pass, use `./scripts/validate-environments.sh` (see below).
 
 #### Claude Desktop Integration Testing
 
@@ -396,11 +389,8 @@ echo "!.env.example" >> .gitignore
 #### Debugging Commands
 
 ```bash
-# Debug specific environment
-cp .env.dev .env && DEBUG=ndb:* npm run test:connection
-
-# Check which environment is active
-echo "Current environment: $(grep NDB_BASE_URL .env | cut -d'=' -f2)"
+# Debug a specific environment (echo answers the environment-name prompt)
+echo "dev" | DEBUG=ndb:* npm run test:connection
 
 # List all configured environments
 ls -la .env.*

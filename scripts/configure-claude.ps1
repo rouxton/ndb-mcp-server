@@ -27,27 +27,35 @@ function Write-Error {
 
 # Function to check prerequisites
 function Test-Prerequisites {
-    # Check if .env file exists
-    if (-not (Test-Path ".env")) {
-        Write-Error "Configuration file .env not found"
-        Write-Info "Please run '.\scripts\setup.ps1' or 'npm run configure' first"
+    param($EnvFile)
+
+    # Check if the target env file exists
+    if (-not (Test-Path $EnvFile)) {
+        Write-Error "Configuration file $EnvFile not found"
+        if ($EnvFile -eq ".env") {
+            Write-Info "Please run '.\scripts\setup.ps1' or 'npm run configure' first"
+        } else {
+            Write-Info "Please run 'npm run configure' and enter the matching environment name first"
+        }
         exit 1
     }
-    
+
     # Check if dist/index.js exists
     if (-not (Test-Path "dist\index.js")) {
         Write-Error "Built server not found at dist\index.js"
         Write-Info "Please run 'npm run build' first"
         exit 1
     }
-    
+
     Write-Success "Prerequisites met"
 }
 
 # Function to configure Claude Desktop
 function Set-ClaudeDesktopConfig {
-    Write-Info "Configuring Claude Desktop integration..."
-    
+    param($EnvFile, $ServerKey)
+
+    Write-Info "Configuring Claude Desktop integration (server entry: $ServerKey)..."
+
     $projectPath = Get-Location
     $configDir = "$env:APPDATA\Claude"
     $configFile = "$configDir\claude_desktop_config.json"
@@ -87,10 +95,10 @@ function Set-ClaudeDesktopConfig {
         $config.mcpServers = @{}
     }
     
-    # Read environment variables from .env file
+    # Read environment variables from the target env file
     $envVars = @{}
-    $envPath = Join-Path $projectPath ".env"
-    
+    $envPath = Join-Path $projectPath $EnvFile
+
     if (Test-Path $envPath) {
         Get-Content $envPath | ForEach-Object {
             if ($_.Trim() -and -not $_.StartsWith('#')) {
@@ -100,28 +108,30 @@ function Set-ClaudeDesktopConfig {
                 }
             }
         }
-        Write-Info "Loaded environment variables from .env file"
+        Write-Info "Loaded environment variables from $EnvFile"
     }
     else {
-        Write-Warning "No .env file found, configuration may be incomplete"
+        Write-Warning "No $EnvFile file found, configuration may be incomplete"
     }
-    
+
     # Ensure all environment variables are written without extra quotes
     foreach ($key in $envVars.Keys) {
         $envVars[$key] = $envVars[$key] -replace '^"|"$', ''
     }
-    
-    # Configure NDB MCP server
-    $config.mcpServers.ndb = @{
+
+    # Only this named entry is added/replaced; other existing mcpServers entries
+    # (including other NDB environments configured previously) are left untouched.
+    $config.mcpServers[$ServerKey] = @{
         command = "node"
         args = @(Join-Path $projectPath "dist\index.js")
         env = $envVars
     }
-    
+
     try {
         $config | ConvertTo-Json -Depth 10 | Set-Content $configFile -Encoding UTF8
         Write-Success "Claude Desktop configuration updated"
         Write-Info "Configuration file: $configFile"
+        Write-Info "Server entry: $ServerKey"
     }
     catch {
         Write-Error "Failed to update Claude Desktop configuration: $($_.Exception.Message)"
@@ -132,13 +142,19 @@ function Set-ClaudeDesktopConfig {
 
 # Function to display final instructions
 function Show-FinalInstructions {
+    param($ServerKey)
+
     Write-Host ""
     Write-Success "🎉 Claude Desktop configuration completed!"
     Write-Host ""
     Write-Info "Next steps:"
     Write-Host "  1. 🔄 Restart Claude Desktop to load the new configuration"
     Write-Host "  2. 💬 Start a new conversation with Claude"
-    Write-Host "  3. 🧪 Try: 'List all databases in NDB'"
+    if ($ServerKey -eq "ndb") {
+        Write-Host "  3. 🧪 Try: 'List all databases in NDB'"
+    } else {
+        Write-Host "  3. 🧪 Try: 'Using $ServerKey, list all databases'"
+    }
     Write-Host "  4. 📖 Check the documentation for more examples"
     Write-Host ""
     Write-Warning "Important: You must restart Claude Desktop for changes to take effect"
@@ -152,21 +168,30 @@ function Show-FinalInstructions {
 
 # Main function
 function Start-ClaudeConfiguration {
+    param([string]$EnvName = "")
+
+    $envFile = ".env"
+    $serverKey = "ndb"
+    if ($EnvName) {
+        $envFile = ".env.$EnvName"
+        $serverKey = "ndb-$EnvName"
+    }
+
     Write-Host ""
     Write-Info "🔧 Configuring Claude Desktop for NDB MCP Server..."
     Write-Host ""
-    
+
     try {
         # Check prerequisites
-        Test-Prerequisites
+        Test-Prerequisites -EnvFile $envFile
         Write-Host ""
-        
+
         # Configure Claude Desktop
-        Set-ClaudeDesktopConfig
+        Set-ClaudeDesktopConfig -EnvFile $envFile -ServerKey $serverKey
         Write-Host ""
-        
+
         # Show final instructions
-        Show-FinalInstructions
+        Show-FinalInstructions -ServerKey $serverKey
     }
     catch {
         Write-Error "Configuration failed: $($_.Exception.Message)"
@@ -175,4 +200,4 @@ function Start-ClaudeConfiguration {
 }
 
 # Run main function
-Start-ClaudeConfiguration
+Start-ClaudeConfiguration -EnvName $args[0]

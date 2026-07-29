@@ -22,13 +22,16 @@ Claude Desktop-specific configuration for the NDB MCP Server. For everything tha
 ## Automated Configuration
 
 ```bash
-./scripts/configure-claude.sh                      # Unix/Linux/macOS
-.\scripts\configure-claude.ps1                      # Windows PowerShell
-# or
+./scripts/configure-claude.sh                      # Unix/Linux/macOS — default .env → "ndb" entry
+./scripts/configure-claude.sh dev                  # named .env.dev → "ndb-dev" entry
+.\scripts\configure-claude.ps1                      # Windows PowerShell — default .env → "ndb" entry
+.\scripts\configure-claude.ps1 dev                  # named .env.dev → "ndb-dev" entry
+# or, via npm (note the `--` before the environment name)
 npm run configure:claude                            # Unix/Linux/macOS only
+npm run configure:claude -- dev
 ```
 
-This script checks prerequisites, detects your Claude Desktop configuration file, backs it up, and merges in (or updates) the `ndb` server entry with absolute paths and your `.env` values — without touching any other MCP servers you already have configured.
+This script checks prerequisites, detects your Claude Desktop configuration file, backs it up, and merges in (or updates) the server entry with absolute paths and your `.env` (or `.env.<name>`) values — without touching any other MCP servers, or other NDB environments, you already have configured. Running it once per environment (e.g. `dev`, then `prod`) builds up distinct `ndb-dev` / `ndb-prod` entries in the same Claude Desktop config.
 
 **Configuration file locations:**
 - **macOS**: `~/Library/Application Support/Claude/claude_desktop_config.json`
@@ -110,20 +113,11 @@ Give each NDB environment its own entry, with a distinct name and its own `env` 
 }
 ```
 
-Use descriptive, consistent names (`ndb-company-prod` rather than just `ndb-prod`) if you manage several organizations or customers. Once configured, refer to the environment by name in conversation: *"Using ndb-dev, show me all test databases."*
+Use descriptive, consistent names (`ndb-company-prod` rather than just `ndb-prod`) if you manage several organizations or customers. Once configured, refer to the environment by name in conversation: *"Using ndb-dev, show me all test databases."* If a request doesn't say which environment to use and more than one is connected, the assistant will ask rather than guessing — this is a built-in server instruction, not something you need to configure.
 
-If you already maintain per-environment `.env.dev` / `.env.staging` / `.env.prod` files (see [Setup & Configuration](setup-and-configuration.md#multi-environment-setup)), point each entry at a wrapper command instead of duplicating variables in JSON:
+If you already maintain per-environment `.env.dev` / `.env.staging` / `.env.prod` files (see [Setup & Configuration](setup-and-configuration.md#multi-environment-setup)), don't hand-edit these JSON blocks — run `npm run configure:claude -- dev` (etc.) instead, once per environment. It reads the matching `.env.<name>` file and writes it directly into a distinctly-named entry's `env` block.
 
-```json
-{
-  "mcpServers": {
-    "ndb-dev": {
-      "command": "bash",
-      "args": ["-c", "cd /absolute/path/to/ndb-mcp-server && cp .env.dev .env && node dist/index.js"]
-    }
-  }
-}
-```
+> Don't point multiple entries at a shared `cp .env.<name> .env && node dist/index.js` wrapper command. Claude Desktop can launch several of these server processes concurrently, and each `cp` would race to overwrite the same `.env` file — a process can end up reading another environment's credentials. Each entry needs its own `env` block (which `configure-claude.sh`/`.ps1` now generates for you), not a shared file.
 
 ## Testing Integration
 
