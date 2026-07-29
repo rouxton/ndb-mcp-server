@@ -12,6 +12,29 @@ RED='\033[0;31m'
 YELLOW='\033[1;33m'
 NC='\033[0m' # No Color
 
+# This script repeatedly overwrites .env to test each environment file in turn, so
+# the caller's original .env (if any) is moved aside first and restored via a trap
+# on exit — normal completion, an error, or an interruption (Ctrl+C) all go through
+# it, so .env is never left missing or wrong. The backup lives outside the project
+# directory (via mktemp) so it can't collide with the .env.* glob used below to
+# discover environments to test.
+ENV_PRESERVE_FILE=""
+had_original_env=false
+if [[ -f ".env" ]]; then
+    ENV_PRESERVE_FILE=$(mktemp /tmp/ndb-mcp-env-backup.XXXXXX)
+    mv ".env" "$ENV_PRESERVE_FILE"
+    had_original_env=true
+fi
+
+restore_env() {
+    if [[ "$had_original_env" == true ]]; then
+        mv -f "$ENV_PRESERVE_FILE" ".env"
+    else
+        rm -f ".env"
+    fi
+}
+trap restore_env EXIT
+
 # Function to test environment
 test_environment() {
     local env_file=$1
@@ -81,12 +104,7 @@ for env_file in "${env_files[@]}"; do
     fi
 done
 
-# Restore original .env if it existed
-if [[ -f ".env.backup" ]]; then
-    mv ".env.backup" ".env"
-else
-    rm -f ".env"
-fi
+# .env is restored by the restore_env trap set up above, whenever the script exits.
 
 # Summary
 echo ""
