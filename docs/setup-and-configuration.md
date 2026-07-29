@@ -236,6 +236,14 @@ npm run configure
 # This creates .env.staging file
 ```
 
+To see everything configured so far — every `.env`/`.env.<name>` file found, with its base URL, auth type, and SSL setting — run:
+
+```bash
+npm run configure:list
+```
+
+This is read-only (it never touches `.env`) and doesn't test connectivity; use it to check what's already set up before deciding what to configure or connect to Claude Desktop next.
+
 #### Manual Environment Files
 
 Alternatively, create environment files manually:
@@ -299,6 +307,8 @@ Once configured, you can specify which environment to use in your conversations:
 ### Testing Multi-Environment Setup
 
 #### Validate Each Environment
+
+Not sure what's already configured? `npm run configure:list` lists every `.env.*` file with its base URL and auth type — no connectivity test, just a read-only summary.
 
 `npm run test:connection` prompts for an environment name and loads `.env.<name>` directly — no need to copy any file over `.env`:
 

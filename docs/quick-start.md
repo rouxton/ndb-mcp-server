@@ -125,7 +125,7 @@ npm run test:connection
 # ✅ Validates permissions
 ```
 
-Need multiple NDB environments (dev/staging/prod)? See [Multi-Environment Setup](setup-and-configuration.md#multi-environment-setup).
+Need multiple NDB environments (dev/staging/prod)? See [Multi-Environment Setup](setup-and-configuration.md#multi-environment-setup). Already configured a few and lost track? `npm run configure:list` shows them all.
 
 ## Upgrading
 

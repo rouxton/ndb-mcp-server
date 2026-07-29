@@ -19,6 +19,8 @@ Claude Desktop-specific configuration for the NDB MCP Server. For everything tha
 - ✅ **Connection tested**: `npm run test:connection` passes
 - ✅ **Claude Desktop installed**: [Download from Anthropic](https://claude.ai/download)
 
+Not sure which `.env`/`.env.<name>` files you already have? `npm run configure:list` lists them (read-only, no connectivity test) so you know what to pass below.
+
 ## Automated Configuration
 
 ```bash
