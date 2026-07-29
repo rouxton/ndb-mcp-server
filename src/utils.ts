@@ -48,6 +48,44 @@ export function mapNameValueProperties(properties: any): any[] {
 }
 
 /**
+ * NDB's /operations/short-info API takes `status` as one of these numeric codes,
+ * not the human-readable name — passing a name straight through (e.g. "FAILED")
+ * causes the API to fail with a 500 ERA-SQL-0000001 repository error instead of
+ * a validation error. Used by list_operations to accept readable names too.
+ */
+const OPERATION_STATUS_CODES: Record<string, string> = {
+  NONE: '0',
+  RUNNING: '1',
+  STOPPED: '2',
+  SUSPENDED: '3',
+  FAILED: '4',
+  SUCCESS: '5',
+  PAUSED: '6',
+  RESUMED: '7',
+  UNASSIGNED: '8',
+  EXPIRED: '9',
+  NOT_YET_STARTED: '10',
+  SKIPPED: '11',
+  NOT_INITIALIZED: '12',
+  SCHEDULED: '13',
+  EA_HELD: '14',
+  DEPRECATED: '15',
+  EA_SWITCHING: '16',
+  COMPLETED_WITH_WARNING: '17'
+};
+
+/**
+ * Map a human-readable operation status (case/spacing-insensitive, e.g. "Failed",
+ * "not yet started") to the numeric code NDB's API expects. Falls through
+ * unchanged when the input isn't a recognized name, so an already-numeric code
+ * (or any other value) is passed to the API as-is.
+ */
+export function mapOperationStatus(status: string): string {
+  const normalized = status.trim().toUpperCase().replace(/[\s-]+/g, '_');
+  return OPERATION_STATUS_CODES[normalized] ?? status;
+}
+
+/**
  * Advanced filtering utility for arrays of objects, supporting nested properties (e.g. versions.name, databases.length)
  * Used by list_dbservers, list_profiles, and can be reused elsewhere.
  *

@@ -21,7 +21,7 @@ import {
 } from '@modelcontextprotocol/sdk/types.js';
 
 import { NDBClient, createNDBClient } from './ndb_client.js';
-import { advancedFilter, validateAndCollectMissingParams, mapTags, mapNameValueProperties, paginate } from './utils.js';
+import { advancedFilter, validateAndCollectMissingParams, mapTags, mapNameValueProperties, paginate, mapOperationStatus } from './utils.js';
 import { ProvisionDatabaseRequestSchema, RestoreDatabaseRequestSchema, UpdateTimeMachineRequestSchema, CreateCloneRequestSchema, CreateDbserverRequestSchema } from './schemas.js';
 import {
   loadCustomInstructions,
@@ -479,12 +479,14 @@ server.registerTool(
   {
     description: `Get list of operations (short info) with all supported filters from the NDB API.
 
+All filters below are native to the NDB API (applied server-side before results are returned) — there is no local/aval valueType-value filtering on this tool.
+
 **Available parameters:**
 - dbserverId: Filter by database server ID
 - eraServer: Filter by era server (boolean)
 - ip: Filter by IP address
 - clientId: Filter by client ID
-- status: Filter by operation status
+- status: Filter by operation status. Accepts readable names (case-insensitive: "Failed", "Success", "Running", "Not Yet Started", etc.) which are mapped to the numeric code NDB's API actually expects. Valid names: None, Running, Stopped, Suspended, Failed, Success, Paused, Resumed, Unassigned, Expired, Not Yet Started, Skipped, Not Initialized, Scheduled, EA Held, Deprecated, EA Switching, Completed With Warning. Sending an unrecognized/non-numeric value straight to the API causes an ERA-SQL-0000001 internal error rather than a clean validation error, so always use one of these names or a numeric code 0-17.
 - type: Filter by operation type
 - hideSubops: Hide sub-operations (boolean)
 - systemTriggered: Filter by system-triggered operations (boolean)
@@ -504,7 +506,7 @@ server.registerTool(
 - limit: Limit number of results (string)
 
 **Example usage:**
-- List all failed operations in the last 7 days: status="FAILED", days="7"
+- List all failed operations in the last 7 days: status="Failed", days="7"
 - List operations for a specific database: entityId="<db-id>"
 - List only user-triggered operations: userTriggered=true
 `,
@@ -513,7 +515,7 @@ server.registerTool(
       eraServer: z.boolean().describe('Filter by era server').optional(),
       ip: z.string().describe('Filter by IP address').optional(),
       clientId: z.string().describe('Filter by client ID').optional(),
-      status: z.string().describe('Filter by operation status').optional(),
+      status: z.string().describe('Filter by operation status. Readable name (e.g. "Failed", "Success", "Running") or numeric code 0-17 — readable names are mapped to the code the NDB API requires.').optional(),
       type: z.string().describe('Filter by operation type').optional(),
       hideSubops: z.boolean().describe('Hide sub-operations').optional(),
       systemTriggered: z.boolean().describe('Filter by system-triggered operations').optional(),
@@ -3641,7 +3643,7 @@ async function handleListOperations(args: any) {
   if (args['eraServer'] !== undefined) params['era-server'] = args['eraServer'];
   if (args.ip) params['ip'] = args.ip;
   if (args.clientId) params['client-id'] = args.clientId;
-  if (args.status) params['status'] = args.status;
+  if (args.status) params['status'] = mapOperationStatus(args.status);
   if (args.type) params['type'] = args.type;
   if (args.hideSubops !== undefined) params['hide-subops'] = args.hideSubops;
   if (args.systemTriggered !== undefined) params['system-triggered'] = args.systemTriggered;
