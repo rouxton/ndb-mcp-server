@@ -67,6 +67,7 @@ function ask(question, defaultValue, { mask = false } = {}) {
 
 // Ensure all values are unquoted when reading from the .env file
 function unquoteEnvValue(value) {
+  if (typeof value !== 'string') return value;
   if ((value.startsWith('"') && value.endsWith('"')) || (value.startsWith("'") && value.endsWith("'"))) {
     return value.slice(1, -1);
   }
