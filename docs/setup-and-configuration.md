@@ -244,6 +244,15 @@ npm run configure:list
 
 This is read-only (it never touches `.env`) and doesn't test connectivity; use it to check what's already set up before deciding what to configure or connect to Claude Desktop next.
 
+To remove one you no longer need:
+
+```bash
+npm run configure:delete           # interactive: pick from a list
+npm run configure:delete -- staging  # or name it directly
+```
+
+It asks you to type the environment's name back before deleting its `.env.<name>` file (this is permanent), then syncs Claude Desktop so the matching entry is offered for removal too — see [Removing an Environment](claude-desktop-integration.md#removing-an-environment).
+
 #### Manual Environment Files
 
 Alternatively, create environment files manually:

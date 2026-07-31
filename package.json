@@ -11,6 +11,7 @@
     "configure:claude": "./scripts/configure-claude.sh",
     "configure:vscode": "node scripts/generate-vscode-config.js",
     "configure:list": "node scripts/list-environments.js",
+    "configure:delete": "node scripts/delete-environment.js",
     "dev": "tsc --watch",
     "start": "node dist/index.js",
     "test:connection": "node scripts/test-connection.js",
