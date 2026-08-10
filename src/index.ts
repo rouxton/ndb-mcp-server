@@ -2617,6 +2617,53 @@ async function validateParameters(
   return response;
 }
 
+// SQL Server-specific: NDB's own input-file schema lists sql_user_name, sql_user_password and
+// authentication_mode as individually optional, but they are conditionally required on each
+// other — 'mixed' needs both sql_user_name and sql_user_password, 'windows' (the default when
+// authentication_mode is omitted) needs only sql_user_name. NDB does not check this itself, so
+// omitting the wrong one fails late (deep into provisioning/cloning, after the VM already
+// exists) rather than here. sa_password is also still accepted by NDB's schema but confirmed
+// (via live provisioning attempts) to no longer have any effect — silently ignored rather than
+// erroring, which is worse than outright rejecting it, so it's rejected here instead.
+// These properties only appear in the input-file when a new DB server VM is being created
+// (createDbserver: true); skip entirely when attaching to an existing server.
+function validateSqlServerActionArguments(
+  actionArguments: any[],
+  inputFile: any
+): { status: string; message: string; errors?: any[] } | null {
+  if (!inputFile.properties.some((p: any) => p.name === 'authentication_mode')) {
+    return null;
+  }
+
+  const getValue = (name: string) => actionArguments.find((arg: any) => arg.name === name)?.value;
+  const authMode = String(getValue('authentication_mode') ?? 'windows').toLowerCase();
+  const hasUserName = getValue('sql_user_name') !== undefined;
+  const hasUserPassword = getValue('sql_user_password') !== undefined;
+
+  const errors: { parameter: string; message: string }[] = [];
+
+  if (getValue('sa_password') !== undefined) {
+    errors.push({
+      parameter: 'sa_password',
+      message: "sa_password is no longer used by NDB and is silently ignored — set the SQL Server admin password via sql_user_password (paired with sql_user_name) instead."
+    });
+  }
+
+  if (authMode === 'mixed') {
+    if (!hasUserName) errors.push({ parameter: 'sql_user_name', message: "sql_user_name is required when authentication_mode is 'mixed'." });
+    if (!hasUserPassword) errors.push({ parameter: 'sql_user_password', message: "sql_user_password is required when authentication_mode is 'mixed'." });
+  } else if (authMode === 'windows') {
+    if (!hasUserName) errors.push({ parameter: 'sql_user_name', message: "sql_user_name is required even when authentication_mode is 'windows' (it names the SQL Server sysadmin login NDB creates/updates)." });
+  }
+
+  if (errors.length === 0) return null;
+  return {
+    status: 'validation_error',
+    message: "These SQL Server actionArguments have implicit dependencies that NDB's own schema does not enforce.",
+    errors
+  };
+}
+
 // Validates actionArguments against NDB's own input-file schema for the current engine:
 // rejects names NDB doesn't recognize for this databaseType/time machine, and checks known
 // names' values against NDB's own regex constraints. This surfaces a clear error here instead
@@ -2629,7 +2676,18 @@ function validateActionArguments(
   inputFile: any,
   databaseType?: string
 ): { status: string; message: string; errors?: any[] } | null {
-  if (!inputFile?.properties || !Array.isArray(actionArguments) || actionArguments.length === 0) {
+  if (!inputFile?.properties) {
+    return null;
+  }
+
+  if (databaseType === 'sqlserver_database') {
+    const sqlServerError = validateSqlServerActionArguments(Array.isArray(actionArguments) ? actionArguments : [], inputFile);
+    if (sqlServerError) {
+      return sqlServerError;
+    }
+  }
+
+  if (!Array.isArray(actionArguments) || actionArguments.length === 0) {
     return null;
   }
 
