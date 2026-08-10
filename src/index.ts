@@ -1769,6 +1769,8 @@ server.registerTool(
 
     **Minimal start parameters:** timeMachineId, name, createDbserver — everything else is suggested by the tool based on the environment.
 
+    **Engine-specific actionArguments:** Each property's exact format constraint (as a \`regex\`) is returned by this tool in \`engineSpecific.required\`/\`optional\` — check it before setting a value instead of guessing. NDB does not validate dependencies *between* optional engine-specific parameters — each one is listed individually in \`engineSpecific.optional\` even when it only makes sense alongside another (e.g. a username without its matching password). Setting one half of such an implicit pair can pass client-side validation but fail deep into cloning. Before finalizing \`actionArguments\`, scan \`engineSpecific.optional\` for any other parameter that looks like it belongs with the one(s) you're setting, and include it too.
+
     **Parameter: requiresUserValidation**
     - Default: true. While true, returns suggested parameters for review instead of cloning.
     - Must be explicitly set to false, after the user has approved every parameter, to actually create the clone.
@@ -1825,7 +1827,7 @@ server.registerTool(
       actionArguments: z.array(z.object({
         name: z.string().optional(),
         value: z.union([z.string(), z.number(), z.boolean()]).optional()
-      })).optional(),
+      })).describe("Engine-specific properties. Check engineSpecific.required/optional in this tool's own response for the exact regex/description of each property before setting a value.").optional(),
       requiresUserValidation: z.boolean().optional()
     },
     // readOnlyHint reflects the worst case: until requiresUserValidation is set to false, this tool only performs GET reads and returns suggestions.
@@ -2085,6 +2087,8 @@ server.registerTool(
     **Minimal start parameters:** databaseType, name, createDbserver — everything else is suggested by the tool based on the environment.
 
     **Naming: logical vs physical.** \`name\` is the logical NDB entity name (metadata only, accepts hyphens, has no constraint from the engine). It is entirely independent from the physical database name(s) inside the engine, set via engine-specific \`actionArguments\` (e.g. \`database_names\` for PostgreSQL/MySQL/MariaDB, comma-separated) — a single logical NDB entity can hold several physical databases. Never derive one from the other (e.g. do not turn \`name\`'s hyphens into underscores to build \`database_names\`). When recreating a database that previously existed, ask the user for the original physical database name(s) explicitly rather than guessing from the new \`name\`. Each engine-specific actionArgument's exact format constraint (as a \`regex\`) is returned by this tool in \`engineSpecific.required\`/\`optional\` (or in \`missingParameters\` for a first call) — check it before setting a value instead of guessing, and the tool re-validates every actionArgument against that same regex right before provisioning.
+
+    **Implicit dependencies between optional parameters.** NDB does not validate dependencies *between* optional engine-specific parameters — each one is listed individually in \`engineSpecific.optional\` even when it only makes sense alongside another (e.g. a username without its matching password). Setting one half of such an implicit pair can pass client-side validation but fail deep into provisioning, after the underlying VM has already been created. Before finalizing \`actionArguments\`, scan \`engineSpecific.optional\` for any other parameter that looks like it belongs with the one(s) you're setting, and include it too.
 
     **Profile types:** Software (engine version, e.g. PostgreSQL 15.5), Compute (CPU/RAM/storage sizing), Network (VLAN/IP), Database Parameter (engine tuning, e.g. shared_buffers). Time machine settings (schedule, SLA) control backup frequency and retention — simpler schedules for development, more frequent backups and longer retention for production; enable continuous backups only if the chosen SLA requires them.
 
