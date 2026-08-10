@@ -1771,6 +1771,8 @@ server.registerTool(
 
     **Engine-specific actionArguments:** Each property's exact format constraint (as a \`regex\`) is returned by this tool in \`engineSpecific.required\`/\`optional\` — check it before setting a value instead of guessing. NDB does not validate dependencies *between* optional engine-specific parameters — each one is listed individually in \`engineSpecific.optional\` even when it only makes sense alongside another (e.g. a username without its matching password). Setting one half of such an implicit pair can pass client-side validation but fail deep into cloning. Before finalizing \`actionArguments\`, scan \`engineSpecific.optional\` for any other parameter that looks like it belongs with the one(s) you're setting, and include it too.
 
+    **No cross-engine or cross-session reuse.** The set of accepted \`actionArguments\` names is specific to the current time machine's engine and can differ entirely from one call to the next — even within the same conversation. Never carry over an argument name that worked for a previous provisioning or clone call just because the request looks similar; always derive the accepted names fresh from *this* call's own \`engineSpecific.required\`/\`optional\` (or \`missingParameters\`). An unrecognized name is now rejected locally with the list of valid names for this engine, instead of failing only after NDB has already started cloning.
+
     **Parameter: requiresUserValidation**
     - Default: true. While true, returns suggested parameters for review instead of cloning.
     - Must be explicitly set to false, after the user has approved every parameter, to actually create the clone.
@@ -2089,6 +2091,8 @@ server.registerTool(
     **Naming: logical vs physical.** \`name\` is the logical NDB entity name (metadata only, accepts hyphens, has no constraint from the engine). It is entirely independent from the physical database name(s) inside the engine, set via engine-specific \`actionArguments\` (e.g. \`database_names\` for PostgreSQL/MySQL/MariaDB, comma-separated) — a single logical NDB entity can hold several physical databases. Never derive one from the other (e.g. do not turn \`name\`'s hyphens into underscores to build \`database_names\`). When recreating a database that previously existed, ask the user for the original physical database name(s) explicitly rather than guessing from the new \`name\`. Each engine-specific actionArgument's exact format constraint (as a \`regex\`) is returned by this tool in \`engineSpecific.required\`/\`optional\` (or in \`missingParameters\` for a first call) — check it before setting a value instead of guessing, and the tool re-validates every actionArgument against that same regex right before provisioning.
 
     **Implicit dependencies between optional parameters.** NDB does not validate dependencies *between* optional engine-specific parameters — each one is listed individually in \`engineSpecific.optional\` even when it only makes sense alongside another (e.g. a username without its matching password). Setting one half of such an implicit pair can pass client-side validation but fail deep into provisioning, after the underlying VM has already been created. Before finalizing \`actionArguments\`, scan \`engineSpecific.optional\` for any other parameter that looks like it belongs with the one(s) you're setting, and include it too.
+
+    **No cross-engine or cross-session reuse.** The set of accepted \`actionArguments\` names is specific to the current \`databaseType\` and can differ entirely from one call to the next — even within the same conversation (e.g. \`database_names\` applies to PostgreSQL/MySQL/MariaDB but not to SQL Server, Oracle, MongoDB, or SAP HANA). Never carry over an argument name that worked for a previous provisioning or clone call just because the request looks similar; always derive the accepted names fresh from *this* call's own \`engineSpecific.required\`/\`optional\` (or \`missingParameters\`). An unrecognized name is now rejected locally with the list of valid names for this engine, instead of failing only after NDB has already started provisioning.
 
     **Profile types:** Software (engine version, e.g. PostgreSQL 15.5), Compute (CPU/RAM/storage sizing), Network (VLAN/IP), Database Parameter (engine tuning, e.g. shared_buffers). Time machine settings (schedule, SLA) control backup frequency and retention — simpler schedules for development, more frequent backups and longer retention for production; enable continuous backups only if the chosen SLA requires them.
 
@@ -2613,6 +2617,64 @@ async function validateParameters(
   return response;
 }
 
+// Validates actionArguments against NDB's own input-file schema for the current engine:
+// rejects names NDB doesn't recognize for this databaseType/time machine, and checks known
+// names' values against NDB's own regex constraints. This surfaces a clear error here instead
+// of an opaque/late NDB API failure (e.g. an "Unexpected argument" after a VM has already been
+// created during provisioning) — it also catches an LLM carrying over an actionArgument name
+// from a different engine's previous call, since that name simply won't exist in this engine's
+// inputFile.properties.
+function validateActionArguments(
+  actionArguments: any,
+  inputFile: any,
+  databaseType?: string
+): { status: string; message: string; errors?: any[] } | null {
+  if (!inputFile?.properties || !Array.isArray(actionArguments) || actionArguments.length === 0) {
+    return null;
+  }
+
+  const validNames = inputFile.properties.map((p: any) => p.name);
+  const unknownArgs = actionArguments
+    .map((arg: any) => arg.name)
+    .filter((name: string) => !validNames.includes(name));
+
+  if (unknownArgs.length > 0) {
+    return {
+      status: 'validation_error',
+      message: `These actionArguments are not valid for databaseType '${databaseType}': ${unknownArgs.join(', ')}. Valid names for this engine: ${validNames.join(', ')}.`
+    };
+  }
+
+  const regexErrors: { parameter: string; value: unknown; regex: string; description?: string }[] = [];
+  for (const arg of actionArguments) {
+    const prop = inputFile.properties.find((p: any) => p.name === arg.name);
+    if (!prop?.regex || arg.value === undefined || arg.value === null) continue;
+    let matches: boolean;
+    try {
+      matches = new RegExp(prop.regex).test(String(arg.value));
+    } catch {
+      continue; // NDB-provided regex isn't valid JS syntax — skip rather than false-fail
+    }
+    if (!matches) {
+      regexErrors.push({
+        parameter: arg.name,
+        value: arg.value,
+        regex: prop.regex,
+        description: prop.description || prop.display_name
+      });
+    }
+  }
+  if (regexErrors.length > 0) {
+    return {
+      status: 'validation_error',
+      message: 'One or more actionArguments do not match the format required by NDB.',
+      errors: regexErrors
+    };
+  }
+
+  return null;
+}
+
 ///////////////////////////////
 // Database Management Handlers
 ///////////////////////////////
@@ -2722,36 +2784,12 @@ async function executeProvisionDatabase(args: any, testMode?: boolean, inputFile
     };
   }
 
-  // Validate engine-specific actionArguments against NDB's own regex constraints
-  // (from the provision input-file), so a malformed value surfaces a clear error
-  // here instead of an opaque NDB API failure.
-  if (inputFile?.properties && Array.isArray(result.data.actionArguments)) {
-    const regexErrors: { parameter: string; value: unknown; regex: string; description?: string }[] = [];
-    for (const arg of result.data.actionArguments) {
-      const prop = inputFile.properties.find((p: any) => p.name === arg.name);
-      if (!prop?.regex || arg.value === undefined || arg.value === null) continue;
-      let matches: boolean;
-      try {
-        matches = new RegExp(prop.regex).test(String(arg.value));
-      } catch {
-        continue; // NDB-provided regex isn't valid JS syntax — skip rather than false-fail
-      }
-      if (!matches) {
-        regexErrors.push({
-          parameter: arg.name,
-          value: arg.value,
-          regex: prop.regex,
-          description: prop.description || prop.display_name
-        });
-      }
-    }
-    if (regexErrors.length > 0) {
-      return {
-        status: 'validation_error',
-        message: 'One or more actionArguments do not match the format required by NDB.',
-        errors: regexErrors
-      };
-    }
+  // Validate engine-specific actionArguments against NDB's own input-file schema (names and
+  // regex constraints), so a mistake surfaces a clear error here instead of an opaque/late
+  // NDB API failure.
+  const actionArgsError = validateActionArguments(result.data.actionArguments, inputFile, args.databaseType);
+  if (actionArgsError) {
+    return actionArgsError;
   }
 
   // Remove MCP-specific control parameters before sending to API
@@ -3193,9 +3231,17 @@ async function handleCreateClone(args: any) {
   }
 
   // Step 3: Execute the clone creation if user validation is not required
+  // Validate engine-specific actionArguments against NDB's own input-file schema (names and
+  // regex constraints), so a mistake surfaces a clear error here instead of an opaque/late
+  // NDB API failure.
+  const actionArgsError = validateActionArguments(args.actionArguments, inputFile, args.databaseType);
+  if (actionArgsError) {
+    return actionArgsError;
+  }
+
   // Remove MCP-specific control parameters before sending to API
   const { requiresUserValidation, ...apiData } = args;
-  
+
   return await ndbClient.post(`/tms/${args.timeMachineId}/clones`, apiData);
 }
 
