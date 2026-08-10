@@ -88,7 +88,7 @@ Create a new database instance. Only `databaseType` and `name` are actually requ
 - `sshPublicKey` (optional): SSH public key for the new database server
 - `autoTuneStagingDrive` (optional): Auto-tune staging drive sizing
 - `timeMachineInfo` (optional): Time machine schedule/SLA configuration
-- `actionArguments` (optional): Additional engine-specific configuration parameters, e.g. `database_names` for the physical database name(s) in the engine (comma-separated, independent from `name` — a single NDB entity can hold several physical databases). Each property's exact format constraint (`regex`) is returned in the tool's own `engineSpecific`/`missingParameters` response; the tool also re-validates every value against it before provisioning
+- `actionArguments` (optional): Additional engine-specific configuration parameters, e.g. `database_names` for the physical database name(s) in the engine (comma-separated, independent from `name` — a single NDB entity can hold several physical databases). Each property's exact format constraint (`regex`) is returned in the tool's own `engineSpecific`/`missingParameters` response; the tool re-validates every value against it, and rejects any argument name not recognized for the current `databaseType`, before provisioning. The accepted names are engine-specific and not transferable between calls, even within the same conversation
 - `requiresUserValidation` (optional, default `true`): While true, returns suggested parameters for review instead of provisioning; must be explicitly set to `false` after the user approves every parameter to actually provision
 - `testMode` (optional): Return the payload that would be sent to the API without provisioning anything, for previewing a request
 
@@ -362,7 +362,7 @@ Create a new database clone from a time machine.
 - `databaseParameterProfileId` (optional): Database parameter profile ID
 - `tags` (optional): Array of tag objects
 - `lcmConfig` (optional): Lifecycle management configuration
-- `actionArguments` (optional): Clone-specific arguments
+- `actionArguments` (optional): Clone-specific engine configuration parameters. Each property's exact format constraint (`regex`) is returned in the tool's own `engineSpecific`/`missingParameters` response; the tool re-validates every value against it, and rejects any argument name not recognized for the source time machine's engine, before cloning. The accepted names are engine-specific and not transferable between calls, even within the same conversation
 - `requiresUserValidation` (optional, default `true`): While true, returns suggested parameters for review instead of executing; must be explicitly set to `false` after user confirmation to actually create the clone
 
 **Example Usage:**
