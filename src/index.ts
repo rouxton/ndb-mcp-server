@@ -1483,6 +1483,8 @@ server.registerTool(
     - Provide only essential parameters like name, software profile or time machine - other parameters will be suggested
     - Either a Software Profile or a Time Machine should be provided to create the DB VM.
     - Only create_dbserver tool allows to create a DB VM from a Time Machine.
+
+    **Test mode:** Set testMode=true to return the payload that would be sent to the API without creating anything — useful for previewing a request.
     `,
     inputSchema: {
       databaseType: z.enum(['oracle_database', 'postgres_database', 'sqlserver_database', 'mariadb_database', 'mysql_database', 'mongodb_database', 'saphana_database']).optional(),
@@ -1500,7 +1502,8 @@ server.registerTool(
         name: z.string().optional(),
         value: z.union([z.string(), z.number(), z.boolean()]).optional()
       })).optional(),
-      requiresUserValidation: z.boolean().optional()
+      requiresUserValidation: z.boolean().optional(),
+      testMode: z.boolean().describe("Return the payload that would be sent to the API without creating anything, for previewing a request.").optional()
     },
     // readOnlyHint reflects the worst case: until requiresUserValidation is set to false, this tool only performs GET reads and returns suggestions.
     annotations: { readOnlyHint: false, destructiveHint: false, idempotentHint: false, openWorldHint: true }
@@ -1780,6 +1783,8 @@ server.registerTool(
     **When to use vs other tools:**
     - Use this tool first for any database cloning — don't research with list_* tools beforehand.
     - Use create_dbserver only for a database server without a database.
+
+    **Test mode:** Set testMode=true to return the payload that would be sent to the API without cloning anything — useful for previewing a request.
   `,
     inputSchema: {
       name: z.string().optional(),
@@ -1830,7 +1835,8 @@ server.registerTool(
         name: z.string().optional(),
         value: z.union([z.string(), z.number(), z.boolean()]).optional()
       })).describe("Engine-specific properties. Check engineSpecific.required/optional in this tool's own response for the exact regex/description of each property before setting a value.").optional(),
-      requiresUserValidation: z.boolean().optional()
+      requiresUserValidation: z.boolean().optional(),
+      testMode: z.boolean().describe("Return the payload that would be sent to the API without cloning anything, for previewing a request.").optional()
     },
     // readOnlyHint reflects the worst case: until requiresUserValidation is set to false, this tool only performs GET reads and returns suggestions.
     annotations: { readOnlyHint: false, destructiveHint: false, idempotentHint: false, openWorldHint: true }
@@ -2552,7 +2558,17 @@ async function validateParameters(
   inputFile: any,
   coreParams: Record<string, any>,
   infrastructureParams: Record<string, any>
-): Promise<ValidationResponse> {
+): Promise<ValidationResponse | { status: string; message: string; errors?: any[] }> {
+  // Surface actionArguments problems (unknown names, regex mismatches, and engine-specific
+  // implicit dependencies like SQL Server's authentication_mode/sql_user_name/sql_user_password)
+  // at the preview stage too, not just at execution — so a caller following the standard
+  // two-phase requiresUserValidation flow sees them before ever proposing a payload for approval,
+  // instead of only discovering them via testMode or after requiresUserValidation is set to false.
+  const actionArgsError = validateActionArguments(args.actionArguments, inputFile, args.databaseType);
+  if (actionArgsError) {
+    return actionArgsError;
+  }
+
   // Organize parameters into required and optional based on inputFile
   const parameterClassification: ParameterClassification = {
     required: {},
@@ -3114,8 +3130,16 @@ async function handleCreateDbserver(args: any) {
   }
 
   // Remove MCP-specific control parameters before sending to API
-  const { requiresUserValidation, ...apiData } = data;
-  
+  const { requiresUserValidation, testMode: _schemaTestMode, ...apiData } = data;
+
+  if (args.testMode) {
+    return {
+      status: 'test_mode',
+      message: 'Test mode enabled. This is the payload that would be sent to the API.',
+      payload: apiData
+    };
+  }
+
   // Make the API call to create the database server if user validation is not required
   return await ndbClient.post('/dbservers/provision', apiData);
 }
@@ -3298,7 +3322,15 @@ async function handleCreateClone(args: any) {
   }
 
   // Remove MCP-specific control parameters before sending to API
-  const { requiresUserValidation, ...apiData } = args;
+  const { requiresUserValidation, testMode, ...apiData } = args;
+
+  if (testMode) {
+    return {
+      status: 'test_mode',
+      message: 'Test mode enabled. This is the payload that would be sent to the API.',
+      payload: apiData
+    };
+  }
 
   return await ndbClient.post(`/tms/${args.timeMachineId}/clones`, apiData);
 }

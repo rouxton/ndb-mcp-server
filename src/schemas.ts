@@ -363,6 +363,7 @@ export const CreateCloneRequestSchema = z.object({
     )
     .optional(),
   requiresUserValidation: z.boolean().default(true),
+  testMode: z.boolean().optional(),
 }).superRefine((data, ctx) => {
   if (!data.name) {
     ctx.addIssue({path: ["name"], message: "Clone name is required", code: z.ZodIssueCode.custom});
@@ -448,7 +449,8 @@ export const CreateDbserverRequestSchema = z.object({
       value: z.union([z.string(), z.number(), z.boolean()])
     })
   ).optional(),
-  requiresUserValidation: z.boolean().default(true)
+  requiresUserValidation: z.boolean().default(true),
+  testMode: z.boolean().optional()
 }).superRefine((data, ctx) => {
   if (!data.name) {
     ctx.addIssue({ path: ["name"], message: "name is required", code: z.ZodIssueCode.custom });
