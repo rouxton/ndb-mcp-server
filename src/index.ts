@@ -40,9 +40,133 @@ const environmentLine = environmentName
   ? `\nThis server instance is connected to the NDB environment named "${environmentName}".\n`
   : '';
 
+// Initialize the NDB client early: building the server `instructions` below preloads the
+// connected user's context (see preloadUserContext), which needs the client to be ready.
+let ndbClient: NDBClient;
+
+try {
+  ndbClient = createNDBClient();
+
+  console.error('✅ NDB MCP Server initialized successfully');
+  if (customInstructionsConfig.instructions.length > 0) {
+    console.error(`📋 Loaded ${customInstructionsConfig.instructions.length} custom instructions`);
+  }
+} catch (error) {
+  console.error('❌ Failed to initialize NDB client:', error);
+  process.exit(1);
+}
+
+// Identity of the connected NDB user, resolved once at startup. `null` means the preload didn't
+// complete (timeout / network / auth error) and every consumer degrades to the pre-existing
+// behaviour (LLM calls get_current_user on demand).
+interface PreloadedUser {
+  id: string;
+  username: string;
+  roleNames: string[];
+  isExternalAuth: boolean;
+}
+
+// Best-effort preload of the connected NDB user's identity and role names. Purpose: let the LLM
+// resolve identity-relative requests ("the databases I created") without a per-session
+// get_current_user round-trip. Strictly advisory context: NDB itself remains the sole authority
+// that enforces authorization — this never gates tool calls server-side.
+//
+// Bounded by `timeoutMs` and fully fault-tolerant: on timeout, network failure, or auth error it
+// resolves to `null` and consumers fall back to get_current_user on demand. A slow or unavailable
+// NDB at startup therefore degrades this feature gracefully and never blocks the server starting.
+async function preloadUserContext(client: NDBClient, timeoutMs: number): Promise<PreloadedUser | null> {
+  const load = async (): Promise<PreloadedUser | null> => {
+    // /users/me and /roles are independent, so fire them concurrently: the preload is then bounded
+    // by the slower single call, not the sum of both, which keeps it comfortably inside the startup
+    // timeout. /roles is only needed to turn role UUIDs into readable names — if it fails we degrade
+    // to the raw UUIDs from /users/me rather than dropping the whole identity.
+    const [me, roles] = await Promise.all([
+      client.get('/users/me'),
+      client.get('/roles', null).catch(() => null),
+    ]);
+    if (!me || !me.username) {
+      return null;
+    }
+    let roleNames: string[] = Array.isArray(me.roles) ? me.roles : [];
+    if (Array.isArray(roles) && Array.isArray(me.roles)) {
+      const nameById = new Map(roles.map((r: any) => [r.id, r.name]));
+      roleNames = me.roles.map((id: string) => nameById.get(id) || id);
+    }
+    return { id: me.id, username: me.username, roleNames, isExternalAuth: !!me.isExternalAuth };
+  };
+
+  // Catch on the load promise itself (not just around Promise.race): when the timeout wins the
+  // race, this promise stays pending and its later rejection — e.g. axios' own 30s connection
+  // timeout against an unreachable NDB — would otherwise surface as an unhandled rejection long
+  // after startup and can terminate the process on recent Node. Swallowing it here keeps the
+  // fallback silent and the process alive.
+  const loadPromise = load().catch((error) => {
+    const message = error instanceof Error ? error.message : String(error);
+    console.error(`⚠️  User context preload failed (${message}); LLM will use get_current_user on demand`);
+    return null;
+  });
+
+  let timer: ReturnType<typeof setTimeout>;
+  const timeout = new Promise<null>((resolve) => {
+    timer = setTimeout(() => {
+      console.error(`⚠️  User context preload timed out after ${timeoutMs}ms; LLM will use get_current_user on demand`);
+      resolve(null);
+    }, timeoutMs);
+  });
+
+  const result = await Promise.race([loadPromise, timeout]);
+  clearTimeout(timer!);
+  return result;
+}
+
+const preloadedUser = await preloadUserContext(ndbClient, 3000);
+
+// Loud, greppable startup marker so the effect of the preload is visible in the client's MCP log
+// (e.g. Claude Desktop's mcp-server-ndb.log) without guessing.
+const envLogLabel = environmentName ? ` for environment "${environmentName}"` : '';
+if (preloadedUser) {
+  console.error(`👤 Caller identity preloaded${envLogLabel}: ${preloadedUser.username} (id ${preloadedUser.id}; roles: ${preloadedUser.roleNames.join(', ') || 'unknown'}) — identity hint attached to get_current_user description`);
+} else {
+  console.error(`👤 No caller identity preloaded${envLogLabel} (timeout/error) — get_current_user remains callable on demand`);
+}
+
+// Full identity block for the server `instructions` field. Reaches the model on clients that
+// surface server instructions (e.g. Claude Code) — free where supported, ignored where not.
+const userContextBlock = preloadedUser
+  ? `
+Connected NDB user (preloaded at server startup on ${new Date().toISOString()}; may be stale):
+- Username: ${preloadedUser.username} (id: ${preloadedUser.id})
+- Role(s): ${preloadedUser.roleNames.length > 0 ? preloadedUser.roleNames.join(', ') : 'unknown'}
+- Authentication: ${preloadedUser.isExternalAuth ? 'external directory (e.g. Active Directory)' : 'local'}
+Use this to resolve identity-relative requests directly (e.g. "the databases I own" → filter listings by ownerId = ${preloadedUser.id}). These privileges are advisory only: if a requested operation does not appear to be covered by the user's role(s), warn the user before attempting the call, but do not refuse to try if they confirm — NDB remains the authority that actually enforces authorization. If an operation is privilege-sensitive and this context might be stale, re-verify with get_current_user first.
+`
+  : '';
+
+// Concise identity reminder appended to a SINGLE tool description — get_current_user, the natural
+// home for "who am I". Tool definitions (name + description + schema) are the one channel
+// guaranteed to reach the model on every MCP client: the whole tool list is always in context on
+// every request, so a hint placed on one tool is ambient for all of them. This is unlike the
+// server `instructions` field, which Claude Desktop does not surface to the model. Placing it here
+// (rather than on each listing tool) is what makes "the databases I created" resolve without a
+// get_current_user round-trip, on Desktop included. Empty when the preload failed, so nothing is
+// appended and behaviour falls back to calling get_current_user on demand.
+// Environment-scoping fragments: this process serves exactly one NDB environment (one process per
+// environment — multi-env is separate `ndb-<name>` server entries, each with its own credentials
+// and identity). When a name is set, the hint self-labels so that, if several NDB servers are
+// connected at once, the model can tell which identity belongs to which environment and never
+// applies an ownerId from one environment to another environment's tools. Empty in the default
+// single-environment case, keeping the wording unchanged there.
+const envHintLabel = environmentName ? ` for the NDB environment "${environmentName}"` : '';
+const envHintScopeNote = environmentName
+  ? ` This id belongs to the "${environmentName}" environment only — never apply it to another environment's tools; if several NDB environments are connected and the request doesn't say which, ask first.`
+  : '';
+const identityToolHint = preloadedUser
+  ? `\n\nCALLER IDENTITY${envHintLabel} (preloaded at server startup — you ALREADY have this; do NOT call this tool merely to learn who the user is, only to refresh if the context might be stale): the connected NDB user is "${preloadedUser.username}", id "${preloadedUser.id}", role(s): ${preloadedUser.roleNames.length > 0 ? preloadedUser.roleNames.join(', ') : 'unknown'}. When the user refers to their OWN entities — "my databases", "the clones I created", "mine", "that I own" — filter the relevant listing tool (list_databases, list_clones, list_snapshots, list_time_machines) by ownerId="${preloadedUser.id}" (owner is the best available proxy for creator).${envHintScopeNote} These privileges are advisory only: if a requested operation does not appear covered by the user's role(s), warn before attempting but do not refuse if they confirm — NDB enforces the real authorization.`
+  : '';
+
 const serverInstructions = `NDB MCP Server for managing Nutanix Database Service (NDB) with custom instructions support.
 It provides multiple tools to manage databases, clones, snapshots, and infrastructure through natural language commands.
-${environmentLine}
+${environmentLine}${userContextBlock}
 Custom Instructions Support:
 - Supports custom behavioral instructions via environment variables
 
@@ -87,21 +211,6 @@ const server = new McpServer(
     instructions: serverInstructions
   }
 );
-
-// Initialize NDB client
-let ndbClient: NDBClient;
-
-try {
-  ndbClient = createNDBClient();
-
-  console.error('✅ NDB MCP Server initialized successfully');
-  if (customInstructionsConfig.instructions.length > 0) {
-    console.error(`📋 Loaded ${customInstructionsConfig.instructions.length} custom instructions`);
-  }
-} catch (error) {
-  console.error('❌ Failed to initialize NDB client:', error);
-  process.exit(1);
-}
 
 // Formats an unexpected failure into the CallToolResult content the server has always returned
 // for it (compact JSON error payload). McpError instances are re-thrown as-is so the SDK surfaces
@@ -714,7 +823,7 @@ server.registerTool(
     **Use Cases:**
     - Identify the current user context for audit or troubleshooting
     - Display user information in UI or logs
-    - Validate authentication and permissions
+    - Validate authentication and permissions${identityToolHint}
     `,
     inputSchema: {},
     annotations: { readOnlyHint: true, openWorldHint: true }
