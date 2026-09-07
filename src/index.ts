@@ -1792,6 +1792,162 @@ server.registerTool(
 );
 
 ///////////////////////////////////
+// Database Server Cluster Tools
+///////////////////////////////////
+server.registerTool(
+  'list_dbserver_clusters',
+  {
+    description: `Discover and inspect Database Server Clusters (DPCs) — clusters of DB Server VMs such as Oracle RAC, SQL Server Always On, or MongoDB sharded/replica sets. Distinct from list_dbservers (individual VMs) and list_clusters/get_cluster (physical Nutanix clusters, identified by nxClusterId).
+
+    This tool is the typical entry point before add_dbserver_cluster_nodes / remove_dbserver_cluster_nodes: use it to resolve the dbserverClusterId those tools require, and to inspect the cluster's current member nodes and status.
+
+    **Key Features:**
+    - Three modes depending on the parameters provided:
+      1. **By ID** (dbserverClusterId set): direct GET of a single cluster — the most efficient mode when the ID is already known.
+      2. **By name** (name set, dbserverClusterId not set): fetches the full cluster list and filters client-side on an exact, case-insensitive match of \`name\` (no wildcards — there is no dedicated by-name endpoint for clusters, unlike get_cluster_by_name for physical clusters). Returns every match rather than assuming uniqueness, or an empty array if none match.
+      3. **Full list** (neither set): fetches all clusters, then applies valueType/value filtering and limit/offset pagination.
+    - Unlike list_dbservers, the underlying NDB API (GET /dpcs) does not support server-side filtering beyond an internal ID lookup — valueType/value filtering here is applied client-side, after the full list is fetched from NDB. This is fine given the low expected volume of Database Server Clusters in a typical environment (unlike individual VMs, which can be numerous).
+    - The response is the NDB payload with only \`tags\`/\`properties\` normalized to their reduced {name/tagName, value} shape — every other field the API returns (status, databaseType, platformType, dbservers[], dbserverLogicalClusters[], etc.) is passed through unmodified, so valueType/value can filter on any of them, not just the explicitly named parameters below.
+
+    **Parameters:**
+    - **dbserverClusterId** (optional): Exact cluster ID. If set, mode 1 (by ID) applies and name/valueType/value/limit/offset are ignored.
+    - **name** (optional, ignored if dbserverClusterId is set): Exact cluster name, case-insensitive. Mode 2 (by name) applies.
+    - **loadDatabases** / **loadClones** / **loadMetrics** / **detailed** / **anyStatus** (optional booleans): map to the NDB API's load-databases/load-clones/load-metrics/detailed/any-status flags. detailed=true is needed to populate dbserverLogicalClusters[] with per-node role information (see Important Notes below).
+    - **timeZone** (optional, default "UTC"): time zone used to convert timestamps in the response.
+    - **valueType** / **value** (optional, mode 3 only): client-side filtering, same comparator syntax as list_dbservers — comma-separated field paths in valueType matched against comma-separated operands in value. Operators: !value (not), =value (exact), >/</>=/<= (comparison, works on numbers and dates), *value*/value*/*value (contains/starts/ends with). Combine with & (AND) / | (OR) inside one value. Nested paths like properties.<name> or tags.<tagName> are supported, same as list_dbservers.
+    - **limit** / **offset** (optional, mode 3 only): pagination applied after filtering, same semantics as list_dbservers.
+
+    **Returned Fields (mode 1/2 — full cluster object, key fields):**
+    - id, name, description, physicalClusterName, ipAddresses, fqdns, platformType, databaseType, status, clusterStatus, ownerId, dateCreated, dateModified, properties, tags, dbservers[] (member VMs), dbserverLogicalClusters[] (logical groupings, e.g. the AAG or replica set)
+
+    **Important Notes:**
+    - **topology endpoint is not usable.** NDB's own OpenAPI spec documents GET /dpcs/{dbserver-cluster-id}/topology as returning the same schema as this tool, but it was confirmed to return HTTP 404 against a real NDB 2.11 environment — the endpoint is either not deployed or deployed differently than documented. This tool relies solely on GET /dpcs and GET /dpcs/{id}, never on /topology. Do not attempt to call /topology directly.
+    - **Identifying the current primary/active node**: the OpenAPI spec's ERADBServerLogicalClusterDTO schema documents \`primaryNodes\`/\`secondaryNodes\` arrays on dbserverLogicalClusters[] entries, but these were confirmed empty/absent in a real NDB 2.11 environment even with detailed=true. The field that is actually populated and reliable is dbserverLogicalClusters[].logicalDbservers[].primary (boolean per node) — and/or dbserverLogicalClusters[].eaDbserverId, which matches the current primary's dbserver ID. Use one of those, not primaryNodes/secondaryNodes, to prepare a preferredPrimaryId for remove_dbserver_cluster_nodes.
+    - Call with detailed=true when you need dbserverLogicalClusters[] populated; it is omitted otherwise.
+    `,
+    inputSchema: {
+      dbserverClusterId: z.string().describe('Exact Database Server Cluster ID. If provided, fetches this cluster directly (mode 1) — takes precedence over name.').optional(),
+      name: z.string().describe('Exact cluster name, case-insensitive (no wildcards — use valueType/value for partial matches). If provided and dbserverClusterId is not, filters the full cluster list on this name (mode 2).').optional(),
+      loadDatabases: z.boolean().describe('Populate a "databases" field on each cluster with its hosted (non-clone) databases.').default(false),
+      loadClones: z.boolean().describe('Populate a "clones" field on each cluster with its hosted clone databases.').default(false),
+      loadMetrics: z.boolean().describe('Populate additional metrics (memory, compute, etc.) in the response.').default(false),
+      detailed: z.boolean().describe('Include additional Database Server Cluster details, including dbserverLogicalClusters[] with per-node role info.').default(false),
+      anyStatus: z.boolean().describe('Include clusters regardless of status (e.g. DELETED), not just active ones.').default(false),
+      timeZone: z.string().describe('Time zone identifier (e.g. "America/New_York", "UTC") used to convert timestamps in the response.').default('UTC'),
+      valueType: z.string().describe('Comma-separated list of attribute names to filter on, mode 3 (full list) only. See tool description for syntax and examples.').optional(),
+      value: z.string().describe('Comma-separated list of values corresponding to valueType, mode 3 (full list) only.').optional(),
+      limit: z.number().describe('Maximum number of results to return (applied after filtering), mode 3 (full list) only. Omit to return all matching results.').optional(),
+      offset: z.number().describe('Number of results to skip before applying limit, mode 3 (full list) only.').default(0)
+    },
+    annotations: { readOnlyHint: true, openWorldHint: true }
+  },
+  makeToolHandler(handleListDbserverClusters)
+);
+
+server.registerTool(
+  'add_dbserver_cluster_nodes',
+  {
+    description: `Horizontally scale a Database Server Cluster by provisioning new DB Server VM(s) and joining them to it (e.g. adding a node to an Oracle RAC, SQL Server Always On, or MongoDB sharded/replica set cluster).
+
+    **Key Features:**
+    - Provisions one or more new DB Server VMs and adds them as nodes to an existing Database Server Cluster
+    - Returns an asynchronous NDB operation — use get_operation with the returned operationId to track completion; this can take significant time (VM provisioning, cluster join, secondary database sync)
+
+    **Parameters:**
+    - **dbserverClusterId** (required): ID of the Database Server Cluster to add nodes to. Use list_dbserver_clusters to resolve it if not already known.
+    - **dbservers** (required, at least one entry): the new node(s) to provision —
+      - **name** (required): name for the new DB Server VM
+      - **nxClusterId** (required): Nutanix physical cluster ID to provision the new node on. Use list_clusters to find candidate IDs.
+      - **ipInfos** (optional): desired static IP address(es) for the new node ({ipType, ipAddresses[]}). Omit to let NDB assign an address automatically.
+      - **logicalClusters** (optional): engine-specific logical cluster membership/configuration for the node (e.g. {id, properties: [{name, value}]}). The accepted property names depend on the cluster's database engine — e.g. for SQL Server Always On: failover_mode, availability_mode, readable_secondary; for PostgreSQL: failover_mode. Consult NDB documentation for the specific engine rather than assuming a fixed shape; this tool does not validate its contents.
+    - **vmWinLicenseKey** (optional): Windows license key for the new VM(s), for Windows-based engines.
+    - **postProvisionScript** (optional): script to execute after each new DB server has been provisioned.
+    - **vmDbserverAdminPassword** (optional): local Administrator/root password to set on the new VM(s). Never logged or echoed back by this tool.
+
+    **Returned Fields:**
+    - This is an asynchronous NDB operation — use get_operation with the returned operationId to track completion
+
+    **Important Notes:**
+    - nxClusterId must be a valid physical Nutanix cluster ID (see list_clusters), not a Database Server Cluster ID
+    - Behavior of logicalClusters is engine-specific; this tool passes it through to NDB as provided and does not attempt to cover every engine's exact schema
+
+    **Parameter: requiresUserValidation**
+    - Default: true (requires explicit user validation)
+    - While true, returns the operation details for review instead of executing (vmDbserverAdminPassword is not echoed back)
+    - Must be explicitly set to false, after user confirmation, to actually provision and add the node(s)
+    `,
+    inputSchema: {
+      dbserverClusterId: z.string().describe('ID of the Database Server Cluster to add nodes to. Use list_dbserver_clusters to resolve it if not already known.'),
+      dbservers: z.array(z.object({
+        name: z.string().describe('Name for the new DB Server VM'),
+        nxClusterId: z.string().describe('Nutanix physical cluster ID where the new node will be provisioned. Use list_clusters to find candidate IDs.'),
+        ipInfos: z.array(z.object({
+          ipType: z.string().describe('IP type, e.g. "VM_IP"').optional(),
+          ipAddresses: z.array(z.string()).describe('Desired static IP address(es) for this type').optional()
+        })).describe('Optional desired static IP address(es) for the new node. Omit to let NDB assign one automatically.').optional(),
+        logicalClusters: z.array(z.record(z.any())).describe('Optional engine-specific logical cluster membership/config for the node (e.g. {id, properties: [{name, value}]}). Exact accepted properties depend on the cluster\'s database engine — consult NDB documentation for the specific engine rather than assuming a fixed shape.').optional()
+      })).min(1).describe('Node(s) (DB Server VMs) to provision and add to the cluster'),
+      vmWinLicenseKey: z.string().describe('Windows license key for the new VM(s) (Windows-based engines only)').optional(),
+      postProvisionScript: z.string().describe('Script to execute after each new DB server has been provisioned').optional(),
+      vmDbserverAdminPassword: z.string().describe('Local Administrator/root password to set on the new VM(s). Never logged or echoed back by this tool.').optional(),
+      requiresUserValidation: z.boolean().describe('When true (default), returns the operation details for review instead of executing. Must be explicitly set to false, after user confirmation, to actually add the node(s).').default(true)
+    },
+    annotations: { readOnlyHint: false, destructiveHint: false, idempotentHint: false, openWorldHint: true }
+  },
+  makeToolHandler(handleAddDbserverClusterNodes)
+);
+
+server.registerTool(
+  'remove_dbserver_cluster_nodes',
+  {
+    description: `Horizontally scale down a Database Server Cluster by removing one or more of its DB Server VM nodes (e.g. removing a node from an Oracle RAC, SQL Server Always On, or MongoDB sharded/replica set cluster).
+
+    **Key Features:**
+    - Removes one or more existing nodes from a Database Server Cluster, optionally also removing their hosted databases from NDB management and/or physically deleting the VM
+    - Returns an asynchronous NDB operation — use get_operation with the returned operationId to track completion; if the node being removed is the current primary, this can trigger a failover first
+
+    **Parameters:**
+    - **dbserverClusterId** (required): ID of the Database Server Cluster to remove nodes from. Use list_dbserver_clusters to resolve it if not already known.
+    - **dbservers** (required, at least one entry): nodes to remove —
+      - **id** (required): ID of the DB Server (cluster node) to remove
+      - **removeDatabases** (optional, default false): also remove the databases hosted on this node from NDB management. If false, the node leaves the cluster but its databases are left as-is (not removed).
+      - **removeVm** (optional, default false): also physically delete the DB Server VM. The NDB API requires removeDatabases=true whenever removeVm=true — this tool validates that locally and rejects the call with a clear error rather than letting the NDB API reject it.
+    - **logicalClusterConfig** (optional): failover guidance, needed only if a node being removed is potentially the current primary of a logical cluster (e.g. a MongoDB replica set primary, or a SQL Server Always On AG primary) —
+      - **logicalClusterId** (required): ID of the logical cluster being reconfigured
+      - **preferredPrimaryId** (required): ID of the DB Server to fail over to
+      Use list_dbserver_clusters with detailed=true and inspect dbserverLogicalClusters[].logicalDbservers[].primary (or eaDbserverId) to try to identify the current primary before filling this in — the OpenAPI spec's primaryNodes/secondaryNodes fields were confirmed not populated on a real NDB 2.11 environment, so this is the only reliable way this server can offer to help. If it's unclear, ask the user which node is primary.
+
+    **Returned Fields:**
+    - This is an asynchronous NDB operation — use get_operation with the returned operationId to track completion
+
+    **Important Notes:**
+    - This action is destructive when removeDatabases and/or removeVm are set, and cannot be easily undone — removeVm=true physically deletes the VM; removeDatabases=true alone only deprovisions the databases from NDB management
+    - removeVm=true without removeDatabases=true is rejected before any API call is made
+
+    **Parameter: requiresUserValidation**
+    - Default: true (requires explicit user validation)
+    - While true, returns the operation details for review instead of executing
+    - Must be explicitly set to false, after user confirmation, to actually remove the node(s)
+    `,
+    inputSchema: {
+      dbserverClusterId: z.string().describe('ID of the Database Server Cluster to remove nodes from. Use list_dbserver_clusters to resolve it if not already known.'),
+      dbservers: z.array(z.object({
+        id: z.string().describe('ID of the DB Server (cluster node) to remove'),
+        removeDatabases: z.boolean().describe('If true, also removes the databases hosted on this node from NDB management. If false (default), the node is removed from the cluster but its databases are left as-is.').default(false),
+        removeVm: z.boolean().describe('If true, also physically deletes the DB Server VM. Requires removeDatabases=true (NDB API constraint, enforced locally by this tool).').default(false)
+      })).min(1).describe('Cluster node(s) to remove'),
+      logicalClusterConfig: z.array(z.object({
+        logicalClusterId: z.string().describe('ID of the logical cluster (e.g. AAG, replica set) being reconfigured'),
+        preferredPrimaryId: z.string().describe('ID of the DB Server to fail over to, if the node being removed is the current primary')
+      })).describe('Failover guidance, needed only if a node being removed is potentially the current primary of a logical cluster. See tool description for how to identify the current primary.').optional(),
+      requiresUserValidation: z.boolean().describe('When true (default), returns the operation details for review instead of executing. Must be explicitly set to false, after user confirmation, to actually remove the node(s).').default(true)
+    },
+    annotations: { readOnlyHint: false, destructiveHint: true, idempotentHint: true, openWorldHint: true }
+  },
+  makeToolHandler(handleRemoveDbserverClusterNodes)
+);
+
+///////////////////////////////////
 // Clone Management (migrated to native Zod schemas)
 ///////////////////////////////////
 server.registerTool(
@@ -3337,6 +3493,112 @@ async function handleDeleteDbserver(args: any) {
   }
 
   return await ndbClient.delete(`/dbservers/${args.dbserverId}`, data);
+}
+
+///////////////////////////////////
+// Database Server Cluster Handlers
+///////////////////////////////////
+async function handleListDbserverClusters(args: any) {
+  const params: any = {
+    'load-databases': args.loadDatabases,
+    'load-clones': args.loadClones,
+    'load-metrics': args.loadMetrics,
+    detailed: args.detailed,
+    'any-status': args.anyStatus,
+    'time-zone': args.timeZone
+  };
+
+  // Mode 1: direct lookup by ID — GET /dpcs/{id}, no filtering/pagination (already unitary).
+  if (args.dbserverClusterId) {
+    const cluster = await ndbClient.get(`/dpcs/${args.dbserverClusterId}`, params);
+    return {
+      ...cluster,
+      properties: mapNameValueProperties(cluster.properties),
+      tags: mapTags(cluster.tags)
+    };
+  }
+
+  // Modes 2 (by name) and 3 (full list): GET /dpcs, map tags/properties only (deliberately no
+  // further trim — low expected volume of clusters, and valueType/value should stay able to
+  // filter on any field the API returns, not just the ones explicitly named as parameters).
+  const fullList = await ndbClient.get('/dpcs', params);
+  const mapped = Array.isArray(fullList)
+    ? fullList.map((cluster: any) => ({
+        ...cluster,
+        properties: mapNameValueProperties(cluster.properties),
+        tags: mapTags(cluster.tags)
+      }))
+    : [];
+
+  // Mode 2: exact, case-insensitive name match — no dedicated by-name endpoint exists for /dpcs.
+  if (args.name) {
+    const needle = args.name.toLowerCase();
+    return mapped.filter((cluster: any) => typeof cluster.name === 'string' && cluster.name.toLowerCase() === needle);
+  }
+
+  // Mode 3: full list, filtered and paginated.
+  const filtered = advancedFilter(mapped, args.valueType, args.value);
+  return paginate(filtered, args.limit, args.offset);
+}
+
+async function handleAddDbserverClusterNodes(args: any) {
+  const data = {
+    id: args.dbserverClusterId,
+    dbservers: args.dbservers.map((s: any) => ({
+      name: s.name,
+      nxClusterId: s.nxClusterId,
+      ipInfos: s.ipInfos,
+      logicalClusters: s.logicalClusters
+    })),
+    vmWinLicenseKey: args.vmWinLicenseKey,
+    postProvisionScript: args.postProvisionScript,
+    vmDbserverAdminPassword: args.vmDbserverAdminPassword
+  };
+
+  if (args.requiresUserValidation !== false) {
+    return {
+      status: 'user_validation_required',
+      message: 'This provisions new DB Server VM(s) and joins them to the cluster; it can take significant time and may involve reboots or brief downtime on existing nodes. Review the details below and resubmit with requiresUserValidation=false to proceed.',
+      operation: 'add_dbserver_cluster_nodes',
+      // vmDbserverAdminPassword deliberately omitted from the echoed parameters
+      parameters: {
+        dbserverClusterId: args.dbserverClusterId,
+        dbservers: data.dbservers,
+        vmWinLicenseKey: args.vmWinLicenseKey,
+        postProvisionScript: args.postProvisionScript
+      }
+    };
+  }
+
+  return await ndbClient.post(`/dpcs/${args.dbserverClusterId}/add-dbservers`, data);
+}
+
+async function handleRemoveDbserverClusterNodes(args: any) {
+  for (const s of args.dbservers) {
+    if (s.removeVm && !s.removeDatabases) {
+      throw new McpError(ErrorCode.InvalidParams, `removeVm requires removeDatabases to also be true (node ${s.id}): the NDB API rejects removeVm=true with removeDatabases=false.`);
+    }
+  }
+
+  const data = {
+    dbservers: args.dbservers.map((s: any) => ({
+      id: s.id,
+      removeDatabases: s.removeDatabases || false,
+      removeVm: s.removeVm || false
+    })),
+    logicalClusterConfig: args.logicalClusterConfig
+  };
+
+  if (args.requiresUserValidation !== false) {
+    return {
+      status: 'user_validation_required',
+      message: 'This removes node(s) from the cluster and, depending on removeDatabases/removeVm, may remove databases from NDB management and/or physically delete VM(s) — it is destructive and cannot be easily undone. Review the details below and resubmit with requiresUserValidation=false to proceed.',
+      operation: 'remove_dbserver_cluster_nodes',
+      parameters: { dbserverClusterId: args.dbserverClusterId, ...data }
+    };
+  }
+
+  return await ndbClient.post(`/dpcs/${args.dbserverClusterId}/remove-dbservers`, data);
 }
 
 ///////////////////////////////////

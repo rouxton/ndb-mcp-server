@@ -16,6 +16,7 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 - `testMode` (previously `provision_database`-only) is now also available on `create_clone` and `create_dbserver`, for the same purpose: return the payload that would be sent to the API without executing anything.
 
 ### Added
+- `list_dbserver_clusters` tool (discovery/detail for Database Server Clusters — by ID, by name, or full list) + `add_dbserver_cluster_nodes` / `remove_dbserver_cluster_nodes` tools (horizontal scaling of Database Server Clusters — NDB 2.11)
 - `update_clone` tool (mirrors `update_database`/`update_dbserver`)
 - `update_dbserver_credentials` tool (rotate the OS username/password or SSH key pair NDB uses to access a database server VM)
 - `trigger_log_catchup` tool (on-demand log catchup for a time machine, ahead of the regular schedule)

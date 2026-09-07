@@ -314,6 +314,64 @@ Deregister database server 'old-dbvm-01' from NDB
 Delete database server VM and clean up its infrastructure
 ```
 
+## Database Server Cluster Tools
+
+### `list_dbserver_clusters`
+Discover and inspect Database Server Clusters (DPCs) — clusters of DB Server VMs such as Oracle RAC, SQL Server Always On, or MongoDB sharded/replica sets. Distinct from `list_dbservers` (individual VMs) and `list_clusters`/`get_cluster` (physical Nutanix clusters). Typical entry point before `add_dbserver_cluster_nodes`/`remove_dbserver_cluster_nodes`, to resolve `dbserverClusterId` and inspect current member nodes.
+
+Three modes depending on parameters: **by ID** (`dbserverClusterId` set — direct GET, most efficient), **by name** (`name` set, `dbserverClusterId` not set — full list fetched then filtered client-side, exact case-insensitive match, no dedicated by-name endpoint exists for `/dpcs`), or **full list** (neither set — `valueType`/`value`/`limit`/`offset` applied client-side).
+
+**Parameters:**
+- `dbserverClusterId` (optional): Exact cluster ID (mode 1)
+- `name` (optional, ignored if `dbserverClusterId` set): Exact, case-insensitive cluster name (mode 2)
+- `loadDatabases` / `loadClones` / `loadMetrics` / `detailed` / `anyStatus` (optional booleans): map to the NDB API's `load-databases`/`load-clones`/`load-metrics`/`detailed`/`any-status` flags. `detailed=true` is needed to populate `dbserverLogicalClusters[]`.
+- `timeZone` (optional, default `"UTC"`)
+- `valueType` / `value` (optional, mode 3 only): same comparator syntax as `list_dbservers` (`!`, `=`, `>`/`<`/`>=`/`<=`, `*wildcard*`, `&`/`|` grouping). Filtering is applied client-side since `GET /dpcs` only supports server-side filtering by internal `id`. The response keeps every field the API returns (only `tags`/`properties` are normalized), so `valueType`/`value` can filter on `status`, `databaseType`, nested paths like `dbservers.status`, etc. — not just the parameters named above.
+- `limit` / `offset` (optional, mode 3 only)
+
+**Important Notes:**
+- `GET /dpcs/{id}/topology`, documented in NDB's OpenAPI spec as returning the same schema, was confirmed to return HTTP 404 against a real NDB 2.11 environment. This tool never calls it — it relies solely on `GET /dpcs` and `GET /dpcs/{id}`.
+- The spec's `dbserverLogicalClusters[].primaryNodes`/`secondaryNodes` fields were confirmed empty/absent even with `detailed=true`. To identify the current primary node, use `dbserverLogicalClusters[].logicalDbservers[].primary` (boolean per node) or `dbserverLogicalClusters[].eaDbserverId` instead — both confirmed populated.
+
+**Example Usage:**
+```
+List all Database Server Clusters
+Find the Database Server Cluster named 'sales-aag-cluster'
+Show clusters with a node currently down
+```
+
+### `add_dbserver_cluster_nodes`
+Horizontally scale a Database Server Cluster by provisioning new DB Server VM(s) and joining them to it. Returns an asynchronous NDB operation — use `get_operation` to track completion.
+
+**Parameters:**
+- `dbserverClusterId` (required): Cluster to add nodes to — use `list_dbserver_clusters` to resolve it
+- `dbservers` (required, at least one entry): `name` (required), `nxClusterId` (required, physical Nutanix cluster — see `list_clusters`), `ipInfos` (optional static IP), `logicalClusters` (optional, engine-specific membership/config, e.g. `failover_mode`/`availability_mode`/`readable_secondary` for SQL Server AAG, `failover_mode` for PostgreSQL)
+- `vmWinLicenseKey` (optional): Windows license key, Windows engines only
+- `postProvisionScript` (optional): script run after each new DB server is provisioned
+- `vmDbserverAdminPassword` (optional): local Administrator/root password for the new VM(s); never logged or echoed back
+- `requiresUserValidation` (optional, default `true`): while true, returns the operation details for review (password not echoed back); must be explicitly set to `false` after user confirmation to actually provision and add the node(s)
+
+**Example Usage:**
+```
+Add a node to Database Server Cluster 'sales-aag-cluster' on Nutanix cluster 'prod-cluster'
+Scale out the MongoDB shard cluster with a new secondary
+```
+
+### `remove_dbserver_cluster_nodes`
+Horizontally scale down a Database Server Cluster by removing one or more of its DB Server VM nodes. Returns an asynchronous NDB operation — use `get_operation` to track completion.
+
+**Parameters:**
+- `dbserverClusterId` (required): Cluster to remove nodes from — use `list_dbserver_clusters` to resolve it
+- `dbservers` (required, at least one entry): `id` (required), `removeDatabases` (optional, default `false` — also remove hosted databases from NDB management), `removeVm` (optional, default `false` — also physically delete the VM; requires `removeDatabases=true`, enforced locally before calling the API)
+- `logicalClusterConfig` (optional): failover guidance if the node being removed might be the current primary — `logicalClusterId` (required), `preferredPrimaryId` (required, node to fail over to). Use `list_dbserver_clusters` with `detailed=true` and inspect `dbserverLogicalClusters[].logicalDbservers[].primary` or `eaDbserverId` to identify the current primary (the spec's `primaryNodes`/`secondaryNodes` fields are not populated — see `list_dbserver_clusters` notes)
+- `requiresUserValidation` (optional, default `true`): while true, returns the operation details for review instead of executing; must be explicitly set to `false` after user confirmation to actually remove the node(s)
+
+**Example Usage:**
+```
+Remove node 'sales-aag-cluster-3' from its Database Server Cluster, keeping the VM
+Remove a failed node and delete its VM, failing over to the secondary
+```
+
 ## Clone Tools
 
 ### `list_clones`
