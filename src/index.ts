@@ -1859,21 +1859,23 @@ server.registerTool(
       - **name** (required): name for the new DB Server VM
       - **nxClusterId** (required): Nutanix physical cluster ID to provision the new node on. Use list_clusters to find candidate IDs.
       - **ipInfos** (optional): desired static IP address(es) for the new node ({ipType, ipAddresses[]}). Omit to let NDB assign an address automatically.
-      - **logicalClusters** (optional): engine-specific logical cluster membership/configuration for the node (e.g. {id, properties: [{name, value}]}). The accepted property names depend on the cluster's database engine — e.g. for SQL Server Always On: failover_mode, availability_mode, readable_secondary; for PostgreSQL: failover_mode. Consult NDB documentation for the specific engine rather than assuming a fixed shape; this tool does not validate its contents.
+      - **logicalClusters** (optional in this schema, but see Important Notes — in practice required whenever the target cluster already has logical clusters, which is the common case): engine-specific logical cluster membership/configuration for the node (e.g. {id, properties: [{name, value}]}). The accepted property names depend on the cluster's database engine — e.g. for SQL Server Always On: failover_mode, availability_mode, readable_secondary; for PostgreSQL: failover_mode. Consult NDB documentation for the specific engine rather than assuming a fixed shape.
     - **vmWinLicenseKey** (optional): Windows license key for the new VM(s), for Windows-based engines.
     - **postProvisionScript** (optional): script to execute after each new DB server has been provisioned.
     - **vmDbserverAdminPassword** (optional): local Administrator/root password to set on the new VM(s). Never logged or echoed back by this tool.
 
     **Returned Fields:**
     - This is an asynchronous NDB operation — use get_operation with the returned operationId to track completion
+    - The preview response (requiresUserValidation=true) includes an autoFilledLogicalClusters field when a dbserver's logicalClusters was auto-filled — see Important Notes
 
     **Important Notes:**
     - nxClusterId must be a valid physical Nutanix cluster ID (see list_clusters), not a Database Server Cluster ID
-    - Behavior of logicalClusters is engine-specific; this tool passes it through to NDB as provided and does not attempt to cover every engine's exact schema
+    - **logicalClusters is effectively required whenever the target cluster has one or more logical clusters** (Patroni, Always On AG, RAC, sharded set, etc. — true for almost every real Database Server Cluster). NDB's API documents the field as optional but rejects the call with HTTP 400 (ERA-INP-0000001) if it's omitted in that case. This tool proactively fetches the target cluster's current dbserverLogicalClusters before both preview and execution to avoid surfacing that raw 400: if the cluster has exactly one logical cluster and a dbserver entry didn't specify one, it is auto-filled and reported back in autoFilledLogicalClusters; if the cluster has more than one (ambiguous) or a given id doesn't match, the call fails immediately with an error listing the valid id/name/type — no need to separately call list_dbserver_clusters and correlate IDs by hand first.
+    - Beyond membership (the id), the accepted contents of logicalClusters[].properties are engine-specific and not validated by this tool
 
     **Parameter: requiresUserValidation**
     - Default: true (requires explicit user validation)
-    - While true, returns the operation details for review instead of executing (vmDbserverAdminPassword is not echoed back)
+    - While true, returns the operation details for review instead of executing (vmDbserverAdminPassword is not echoed back) — including any auto-filled logicalClusters, so review the parameters block before resubmitting
     - Must be explicitly set to false, after user confirmation, to actually provision and add the node(s)
     `,
     inputSchema: {
@@ -1885,7 +1887,13 @@ server.registerTool(
           ipType: z.string().describe('IP type, e.g. "VM_IP"').optional(),
           ipAddresses: z.array(z.string()).describe('Desired static IP address(es) for this type').optional()
         })).describe('Optional desired static IP address(es) for the new node. Omit to let NDB assign one automatically.').optional(),
-        logicalClusters: z.array(z.record(z.any())).describe('Optional engine-specific logical cluster membership/config for the node (e.g. {id, properties: [{name, value}]}). Exact accepted properties depend on the cluster\'s database engine — consult NDB documentation for the specific engine rather than assuming a fixed shape.').optional()
+        logicalClusters: z.array(z.object({
+          id: z.string().describe('ID of an existing logical cluster on this Database Server Cluster (e.g. the Patroni cluster or Always On AG) for this node to join — see list_dbserver_clusters with detailed=true, field dbserverLogicalClusters[].id'),
+          properties: z.array(z.object({
+            name: z.string(),
+            value: z.union([z.string(), z.number(), z.boolean()])
+          })).describe('Engine-specific properties, e.g. failover_mode for PostgreSQL/MSSQL, or availability_mode/readable_secondary for MSSQL Always On. Not validated by this tool — consult NDB documentation for the specific engine.').optional()
+        })).describe('Optional in this schema, but effectively required whenever the target cluster already has logical clusters — see the tool description\'s Important Notes. When omitted and the cluster has exactly one logical cluster, this tool auto-fills it; when ambiguous or omitted with more than one, the call fails with the valid id/name/type instead of a raw NDB 400.').optional()
       })).min(1).describe('Node(s) (DB Server VMs) to provision and add to the cluster'),
       vmWinLicenseKey: z.string().describe('Windows license key for the new VM(s) (Windows-based engines only)').optional(),
       postProvisionScript: z.string().describe('Script to execute after each new DB server has been provisioned').optional(),
@@ -3542,14 +3550,59 @@ async function handleListDbserverClusters(args: any) {
 }
 
 async function handleAddDbserverClusterNodes(args: any) {
-  const data = {
-    id: args.dbserverClusterId,
-    dbservers: args.dbservers.map((s: any) => ({
+  // The NDB API rejects add-dbservers with a 400 (ERA-INP-0000001) whenever the target cluster
+  // already has logical clusters (Patroni, Always On AG, RAC, sharded set, etc. — the common case
+  // for a Database Server Cluster) and a new node omits logicalClusters, even though the field is
+  // documented as optional. Rather than let that surface as a raw API error after the fact, fetch
+  // the cluster's current dbserverLogicalClusters up front — during preview too — and either
+  // auto-fill the unambiguous case or fail fast with the exact valid id/name/type, so the caller
+  // never has to reverse-engineer a prior list_dbserver_clusters response to recover.
+  const cluster = await ndbClient.get(`/dpcs/${args.dbserverClusterId}`, { detailed: true });
+  const existingLogicalClusters: { id: string; name: string; type: string }[] = Array.isArray(cluster.dbserverLogicalClusters)
+    ? cluster.dbserverLogicalClusters.map((lc: any) => ({ id: lc.id, name: lc.name, type: lc.type }))
+    : [];
+  const describeLogicalClusters = () =>
+    existingLogicalClusters.map(lc => `${lc.name} [${lc.id}] (${lc.type})`).join(', ');
+
+  const autoFilled: string[] = [];
+  const dbservers = args.dbservers.map((s: any) => {
+    const providedIds: string[] = Array.isArray(s.logicalClusters) ? s.logicalClusters.map((l: any) => l.id) : [];
+    let logicalClusters = s.logicalClusters;
+
+    if (existingLogicalClusters.length > 0) {
+      if (providedIds.length === 0) {
+        if (existingLogicalClusters.length === 1) {
+          // Unambiguous: auto-fill and surface it in the preview so it's visible before confirmation.
+          logicalClusters = [{ id: existingLogicalClusters[0].id }];
+          autoFilled.push(`${s.name} -> logicalClusters: [${existingLogicalClusters[0].name}]`);
+        } else {
+          throw new McpError(
+            ErrorCode.InvalidParams,
+            `Database Server Cluster '${cluster.name}' has multiple logical clusters — dbserver '${s.name}' must specify which one to join via logicalClusters[].id. Available: ${describeLogicalClusters()}`
+          );
+        }
+      } else {
+        const unknown = providedIds.filter(id => !existingLogicalClusters.some(lc => lc.id === id));
+        if (unknown.length > 0) {
+          throw new McpError(
+            ErrorCode.InvalidParams,
+            `dbserver '${s.name}' specifies logicalClusters id(s) ${unknown.join(', ')} which do not match any logical cluster on Database Server Cluster '${cluster.name}'. Available: ${describeLogicalClusters()}`
+          );
+        }
+      }
+    }
+
+    return {
       name: s.name,
       nxClusterId: s.nxClusterId,
       ipInfos: s.ipInfos,
-      logicalClusters: s.logicalClusters
-    })),
+      logicalClusters
+    };
+  });
+
+  const data = {
+    id: args.dbserverClusterId,
+    dbservers,
     vmWinLicenseKey: args.vmWinLicenseKey,
     postProvisionScript: args.postProvisionScript,
     vmDbserverAdminPassword: args.vmDbserverAdminPassword
@@ -3563,10 +3616,11 @@ async function handleAddDbserverClusterNodes(args: any) {
       // vmDbserverAdminPassword deliberately omitted from the echoed parameters
       parameters: {
         dbserverClusterId: args.dbserverClusterId,
-        dbservers: data.dbservers,
+        dbservers,
         vmWinLicenseKey: args.vmWinLicenseKey,
         postProvisionScript: args.postProvisionScript
-      }
+      },
+      ...(autoFilled.length > 0 && { autoFilledLogicalClusters: autoFilled })
     };
   }
 
