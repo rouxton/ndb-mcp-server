@@ -345,11 +345,15 @@ Horizontally scale a Database Server Cluster by provisioning new DB Server VM(s)
 
 **Parameters:**
 - `dbserverClusterId` (required): Cluster to add nodes to — use `list_dbserver_clusters` to resolve it
-- `dbservers` (required, at least one entry): `name` (required), `nxClusterId` (required, physical Nutanix cluster — see `list_clusters`), `ipInfos` (optional static IP), `logicalClusters` (optional, engine-specific membership/config, e.g. `failover_mode`/`availability_mode`/`readable_secondary` for SQL Server AAG, `failover_mode` for PostgreSQL)
+- `dbservers` (required, at least one entry): `name` (required), `nxClusterId` (required, physical Nutanix cluster — see `list_clusters`), `ipInfos` (optional static IP), `logicalClusters` (optional in the schema, but effectively required whenever the target cluster already has logical clusters — see Important Notes; `{id, properties[]}` per entry, e.g. `failover_mode`/`availability_mode`/`readable_secondary` for SQL Server AAG, `failover_mode` for PostgreSQL)
 - `vmWinLicenseKey` (optional): Windows license key, Windows engines only
 - `postProvisionScript` (optional): script run after each new DB server is provisioned
 - `vmDbserverAdminPassword` (optional): local Administrator/root password for the new VM(s); never logged or echoed back
 - `requiresUserValidation` (optional, default `true`): while true, returns the operation details for review (password not echoed back); must be explicitly set to `false` after user confirmation to actually provision and add the node(s)
+
+**Important Notes:**
+- NDB's API documents `logicalClusters` as optional but rejects the call with HTTP 400 (`ERA-INP-0000001`) when it's omitted on a cluster that already has logical clusters — true for almost every real Database Server Cluster (confirmed live). This tool fetches the target cluster's current `dbserverLogicalClusters` before both preview and execution: with exactly one, it's auto-filled and reported back via `autoFilledLogicalClusters` in the preview response; with more than one, or an unknown id, the call fails immediately listing the valid id/name/type instead of a raw NDB 400.
+- The OS user NDB uses to provision the new node (e.g. `postgres` vs. a custom user configured on the software profile, such as `pgadm`) is not exposed as a parameter anywhere in this endpoint's request schema — confirmed via live testing and OpenAPI spec inspection. If the cluster's software profile uses a non-default OS user, the join may fail on the NDB side (`su: user X does not exist`) with no way to override it from this tool; this is an NDB API/backend limitation, not a missing parameter here.
 
 **Example Usage:**
 ```
@@ -370,6 +374,44 @@ Horizontally scale down a Database Server Cluster by removing one or more of its
 ```
 Remove node 'sales-aag-cluster-3' from its Database Server Cluster, keeping the VM
 Remove a failed node and delete its VM, failing over to the secondary
+```
+
+### `update_dbserver_cluster`
+Update a Database Server Cluster's name, description, and/or tags. Partial update: fields you omit are left unchanged.
+
+**Parameters:**
+- `dbserverClusterId` (required): Database Server Cluster ID
+- `name` / `description` (optional): New values
+- `tags` (optional): Array of tag objects (`tagId`, `value`) — replaces the existing tag list entirely when provided
+- `resetName` / `resetDescription` / `resetTags` (optional, default `false`): Explicitly clear the corresponding field to empty, instead of leaving it unchanged when the field is omitted
+
+**Important Notes:**
+- Tags, when provided, replace the existing tag list entirely (full replace, no merge)
+- This is a mutating call not empirically re-verified live (unlike this server's read tools) — the resetX/name/description/tags interaction reflects NDB's OpenAPI spec as documented
+
+**Example Usage:**
+```
+Rename Database Server Cluster 'old-name' to 'sales-aag-cluster'
+Clear the description on Database Server Cluster abc123
+```
+
+### `delete_dbserver_cluster`
+Deregister (and optionally delete) a Database Server Cluster from NDB.
+
+**Parameters:**
+- `dbserverClusterId` (required): Database Server Cluster ID
+- `delete` (optional): Physically delete the cluster's member VMs and their storage. Mutually exclusive with `remove`.
+- `remove` (optional): Unregister the cluster from NDB only; member VMs are left running untouched. Mutually exclusive with `delete`.
+- `forced` (optional): Undocumented in NDB's spec — believed to bypass certain pre-deregistration checks; use with caution
+- `requiresUserValidation` (optional, default `true`): while true, returns the operation details for review instead of executing; must be explicitly set to `false` after user confirmation to actually deregister the cluster
+
+**Important Notes:**
+- NDB's `DeregisterDBServerClusterModel` has an additional nested per-member-VM `dbservers: {delete, remove}` pair beyond the top-level flags, undocumented as to how the two interact. This tool mirrors the top-level `delete`/`remove` into that nested pair — an assumption, not a confirmed behavior, since this is a genuinely destructive one-shot operation. Review the resulting operation and cluster/VM state carefully the first few times.
+
+**Example Usage:**
+```
+Deregister Database Server Cluster 'old-cluster' from NDB, keeping the VMs
+Delete Database Server Cluster abc123 and its member VMs
 ```
 
 ## Clone Tools

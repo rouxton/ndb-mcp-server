@@ -1955,6 +1955,80 @@ server.registerTool(
   makeToolHandler(handleRemoveDbserverClusterNodes)
 );
 
+server.registerTool(
+  'update_dbserver_cluster',
+  {
+    description: `Update a Database Server Cluster's name, description, and/or tags with precise control over which fields are updated.
+
+    **Key Features:**
+    - Partial update: fields you omit are left unchanged; only fields you provide are updated
+    - resetName/resetDescription/resetTags let you explicitly clear a field to empty — omitting a field leaves it unchanged, it does not clear it
+
+    **Parameters:**
+    - **dbserverClusterId** (required): Database Server Cluster ID. Use list_dbserver_clusters to resolve it if not already known.
+    - **name** (optional): New cluster name
+    - **description** (optional): New cluster description
+    - **tags** (optional): Array of tags with tagId and value properties — replaces the existing tag list entirely when provided
+    - **resetName** / **resetDescription** / **resetTags** (optional, default false): Explicitly clear the corresponding field to empty, instead of leaving it unchanged when the field itself is omitted
+
+    **Returned Fields:**
+    - Full updated Database Server Cluster object
+
+    **Important Notes:**
+    - Tags, when provided, replace the existing tag list entirely (full replace, no merge) — include every tag that should remain assigned, not just the ones being added or changed
+    - Tags must exist in NDB before they can be assigned
+    - This tool has not been empirically re-verified against a live cluster the way this server's read tools (list_dbserver_clusters) were — the exact interaction between resetName/resetDescription/resetTags and name/description/tags reflects NDB's OpenAPI spec as documented, not an independently confirmed live test
+    `,
+    inputSchema: {
+      dbserverClusterId: z.string().describe('Database Server Cluster ID. Use list_dbserver_clusters to resolve it if not already known.'),
+      name: z.string().describe('New cluster name').optional(),
+      description: z.string().describe('New cluster description').optional(),
+      tags: z.array(z.object({
+        tagId: z.string().describe('Tag ID'),
+        value: z.string().describe('Tag value')
+      })).describe('Database Server Cluster tags — replaces the existing tag list entirely').optional(),
+      resetName: z.boolean().describe('Explicitly clear the cluster name to empty, instead of leaving it unchanged when name is omitted').default(false),
+      resetDescription: z.boolean().describe('Explicitly clear the cluster description to empty, instead of leaving it unchanged when description is omitted').default(false),
+      resetTags: z.boolean().describe('Explicitly clear all tags, instead of leaving them unchanged when tags is omitted').default(false)
+    },
+    annotations: { readOnlyHint: false, destructiveHint: true, idempotentHint: true, openWorldHint: true }
+  },
+  makeToolHandler(handleUpdateDbserverCluster)
+);
+
+server.registerTool(
+  'delete_dbserver_cluster',
+  {
+    description: `Deregister a Database Server Cluster from NDB, either by unregistering it (metadata only, member VMs untouched) or by physically deleting the cluster's member VMs and their storage. delete and remove are mutually exclusive, following the same convention as delete_dbserver.
+
+    **Parameters:**
+    - **dbserverClusterId** (required): Database Server Cluster ID. Use list_dbserver_clusters to resolve it if not already known.
+    - **delete**: If true, physically deletes the cluster's member VMs and their storage. Mutually exclusive with remove.
+    - **remove**: If true, unregisters the cluster from NDB only (removes NDB metadata/management); member VMs are left running untouched. Mutually exclusive with delete.
+    - **forced** (optional): Undocumented in NDB's OpenAPI spec (no description provided there) — believed to force/bypass certain pre-deregistration checks. Use with caution, and only if a normal deregistration fails.
+
+    **Behavior:**
+    - Always sets softRemove to false (no soft removal) — mirrors delete_dbserver.
+    - NDB's DeregisterDBServerClusterModel additionally has a nested per-member-VM "dbservers": {delete, remove} pair, alongside the top-level delete/remove above, and its spec does not document how the two interact. This tool sets the nested pair to the same values as the top-level delete/remove — an assumption, not a confirmed behavior, since this is a genuinely destructive one-shot operation that hasn't been safely testable live. Review the resulting NDB operation and cluster/VM state carefully the first few times you use this tool.
+
+    **API:** DELETE /dpcs/{dbserverClusterId}
+
+    **Parameter: requiresUserValidation**
+    - Default: true (requires explicit user validation)
+    - While true, returns the operation details for review instead of executing
+    - Must be explicitly set to false, after user confirmation, to actually deregister the Database Server Cluster`,
+    inputSchema: {
+      dbserverClusterId: z.string().describe('ID of the Database Server Cluster to deregister. Use list_dbserver_clusters to resolve it if not already known.'),
+      delete: z.boolean().describe('If true, physically deletes the cluster\'s member VMs and their storage. Mutually exclusive with remove.').default(false),
+      remove: z.boolean().describe('If true, unregisters the cluster from NDB only; member VMs are left running untouched. Mutually exclusive with delete.').default(false),
+      forced: z.boolean().describe('Undocumented in NDB\'s spec — believed to force/bypass certain deregistration checks. Use with caution.').default(false),
+      requiresUserValidation: z.boolean().describe('When true (default), returns the operation details for review instead of executing. Must be explicitly set to false, after user confirmation, to actually deregister the Database Server Cluster.').default(true)
+    },
+    annotations: { readOnlyHint: false, destructiveHint: true, idempotentHint: true, openWorldHint: true }
+  },
+  makeToolHandler(handleDeleteDbserverCluster)
+);
+
 ///////////////////////////////////
 // Clone Management (migrated to native Zod schemas)
 ///////////////////////////////////
@@ -3653,6 +3727,49 @@ async function handleRemoveDbserverClusterNodes(args: any) {
   }
 
   return await ndbClient.post(`/dpcs/${args.dbserverClusterId}/remove-dbservers`, data);
+}
+
+async function handleUpdateDbserverCluster(args: any) {
+  const data = {
+    name: args.name,
+    description: args.description,
+    tags: args.tags,
+    resetName: args.resetName || false,
+    resetDescription: args.resetDescription || false,
+    resetTags: args.resetTags || false
+  };
+  return await ndbClient.put(`/dpcs/${args.dbserverClusterId}`, data);
+}
+
+async function handleDeleteDbserverCluster(args: any) {
+  if (args.delete && args.remove) {
+    throw new McpError(ErrorCode.InvalidParams, 'delete and remove are mutually exclusive: set only one to true.');
+  }
+
+  const data = {
+    delete: args.delete || false,
+    remove: args.remove || false,
+    forced: args.forced || false,
+    softRemove: false,
+    // NDB's DeregisterDBServerClusterModel has a nested per-member-VM dbservers.{delete,remove}
+    // pair alongside the top-level flags above, undocumented as to how the two interact — mirrored
+    // here rather than exposed as separate parameters. See the tool description's caveat.
+    dbservers: {
+      delete: args.delete || false,
+      remove: args.remove || false
+    }
+  };
+
+  if (args.requiresUserValidation !== false) {
+    return {
+      status: 'user_validation_required',
+      message: 'This action is destructive and cannot be easily undone. Review the details below and resubmit with requiresUserValidation=false to proceed.',
+      operation: 'delete_dbserver_cluster',
+      parameters: { dbserverClusterId: args.dbserverClusterId, ...data }
+    };
+  }
+
+  return await ndbClient.delete(`/dpcs/${args.dbserverClusterId}`, data);
 }
 
 ///////////////////////////////////
