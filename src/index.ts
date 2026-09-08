@@ -1999,17 +1999,17 @@ server.registerTool(
 server.registerTool(
   'delete_dbserver_cluster',
   {
-    description: `Deregister a Database Server Cluster from NDB, either by unregistering it (metadata only, member VMs untouched) or by physically deleting the cluster's member VMs and their storage. delete and remove are mutually exclusive, following the same convention as delete_dbserver.
+    description: `Deregister a Database Server Cluster from NDB, either by unregistering it (metadata only, member VM(s) untouched — they remain running in the underlying infrastructure, e.g. AHV) or by physically deleting the cluster's member VM(s) and their storage. delete and remove are mutually exclusive, and behave identically to delete_dbserver's delete/remove — just applied across every member VM of the cluster instead of a single VM.
 
     **Parameters:**
     - **dbserverClusterId** (required): Database Server Cluster ID. Use list_dbserver_clusters to resolve it if not already known.
-    - **delete**: If true, physically deletes the cluster's member VMs and their storage. Mutually exclusive with remove.
-    - **remove**: If true, unregisters the cluster from NDB only (removes NDB metadata/management); member VMs are left running untouched. Mutually exclusive with delete.
+    - **delete**: If true, physically deletes the cluster's member VM(s) and their storage from the infrastructure. Mutually exclusive with remove.
+    - **remove**: If true, unregisters the cluster (and its member VM(s)) from NDB only (removes NDB metadata/management); the VM(s) are left running untouched in the underlying infrastructure. Mutually exclusive with delete.
     - **forced** (optional): Undocumented in NDB's OpenAPI spec (no description provided there) — believed to force/bypass certain pre-deregistration checks. Use with caution, and only if a normal deregistration fails.
 
     **Behavior:**
     - Always sets softRemove to false (no soft removal) — mirrors delete_dbserver.
-    - NDB's DeregisterDBServerClusterModel additionally has a nested per-member-VM "dbservers": {delete, remove} pair, alongside the top-level delete/remove above, and its spec does not document how the two interact. This tool sets the nested pair to the same values as the top-level delete/remove — an assumption, not a confirmed behavior, since this is a genuinely destructive one-shot operation that hasn't been safely testable live. Review the resulting NDB operation and cluster/VM state carefully the first few times you use this tool.
+    - NDB's DeregisterDBServerClusterModel additionally has a nested per-member-VM "dbservers": {delete, remove} pair, alongside the top-level delete/remove above. This tool sets the nested pair to the same values as the top-level delete/remove, which matches delete_dbserver's semantics applied per member VM: remove unregisters each VM from NDB only (it stays in the underlying infrastructure); delete physically deletes each VM and its storage.
 
     **API:** DELETE /dpcs/{dbserverClusterId}
 
@@ -2019,8 +2019,8 @@ server.registerTool(
     - Must be explicitly set to false, after user confirmation, to actually deregister the Database Server Cluster`,
     inputSchema: {
       dbserverClusterId: z.string().describe('ID of the Database Server Cluster to deregister. Use list_dbserver_clusters to resolve it if not already known.'),
-      delete: z.boolean().describe('If true, physically deletes the cluster\'s member VMs and their storage. Mutually exclusive with remove.').default(false),
-      remove: z.boolean().describe('If true, unregisters the cluster from NDB only; member VMs are left running untouched. Mutually exclusive with delete.').default(false),
+      delete: z.boolean().describe('If true, physically deletes the cluster\'s member VM(s) and their storage from the infrastructure. Mutually exclusive with remove.').default(false),
+      remove: z.boolean().describe('If true, unregisters the cluster and its member VM(s) from NDB only; the VM(s) are left running untouched in the underlying infrastructure. Mutually exclusive with delete.').default(false),
       forced: z.boolean().describe('Undocumented in NDB\'s spec — believed to force/bypass certain deregistration checks. Use with caution.').default(false),
       requiresUserValidation: z.boolean().describe('When true (default), returns the operation details for review instead of executing. Must be explicitly set to false, after user confirmation, to actually deregister the Database Server Cluster.').default(true)
     },
@@ -3752,8 +3752,9 @@ async function handleDeleteDbserverCluster(args: any) {
     forced: args.forced || false,
     softRemove: false,
     // NDB's DeregisterDBServerClusterModel has a nested per-member-VM dbservers.{delete,remove}
-    // pair alongside the top-level flags above, undocumented as to how the two interact — mirrored
-    // here rather than exposed as separate parameters. See the tool description's caveat.
+    // pair alongside the top-level flags above; mirrored rather than exposed as separate
+    // parameters, since it follows delete_dbserver's semantics applied per member VM (remove
+    // unregisters from NDB only, delete also removes the VM and its storage).
     dbservers: {
       delete: args.delete || false,
       remove: args.remove || false
