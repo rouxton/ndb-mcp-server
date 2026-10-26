@@ -3201,7 +3201,7 @@ async function executeProvisionDatabase(args: any, testMode?: boolean, inputFile
   if (!result.success) {
     return {
       status: 'validation_error',
-      errors: result.error.errors
+      errors: result.error.issues
     };
   }
 
@@ -3278,7 +3278,7 @@ async function handleRestoreDatabase(args: any) {
   if (!result.success) {
     return {
       status: 'validation_error',
-      errors: result.error.errors
+      errors: result.error.issues
     };
   }
 
@@ -3445,7 +3445,7 @@ async function handleCreateDbserver(args: any) {
   if (!result.success) {
     return {
       status: 'validation_error',
-      errors: result.error.errors
+      errors: result.error.issues
     };
   }
 
@@ -4003,7 +4003,7 @@ async function handleUpdateTimeMachine(args: any) {
   if (!result.success) {
     return {
       status: 'validation_error',
-      errors: result.error.errors,
+      errors: result.error.issues,
     };
   }
 
@@ -4546,8 +4546,29 @@ async function handleGetCloneStorageTrend(args: any) {
   return await ndbClient.get(`/storage/clones/${args.cloneId}/trend`, params);
 }
 
+// Minimum patched Node.js release per supported line (October 21, 2026 security
+// release: CVE-2026-111497 Brotli RCE, TLS hostname bypasses, keep-alive mixup...).
+// MCP clients launch the server with whatever `node` is on their PATH, so `engines`
+// in package.json is not enough: warn loudly at startup on a vulnerable runtime.
+const MIN_PATCHED_NODE: Record<number, [number, number]> = { 22: [23, 4], 24: [22, 1], 26: [12, 1] };
+
+function warnIfVulnerableNode() {
+  const [major, minor, patch] = process.versions.node.split('.').map(Number);
+  const min = MIN_PATCHED_NODE[major];
+  const ok = min
+    ? minor > min[0] || (minor === min[0] && patch >= min[1])
+    : major > 26;
+  if (!ok) {
+    console.error(
+      `⚠️  Node.js v${process.versions.node} is unsupported or missing the October 2026 security fixes ` +
+      `(CVE-2026-111497 and others). Upgrade to v22.23.4, v24.22.1, v26.12.1 or later.`
+    );
+  }
+}
+
 // Start the server
 async function main() {
+  warnIfVulnerableNode();
   const transport = new StdioServerTransport();
   await server.connect(transport);
   console.error('🚀 NDB MCP Server running on stdio');

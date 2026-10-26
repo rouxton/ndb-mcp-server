@@ -273,7 +273,7 @@ export async function validateAndCollectMissingParams(args: any, inputFile: any,
   // Use the provided schema to check required fields
   const result = schema.safeParse(args);
   if (!result.success) {
-    for (const err of result.error.errors) {
+    for (const err of result.error.issues) {
       missing.push({
         parameter: err.path.join('.'),
         description: err.message,

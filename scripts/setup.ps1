@@ -49,16 +49,24 @@ function Compare-Version {
 function Test-NodeVersion {
     if (-not (Test-Command "node")) {
         Write-Error "Node.js is not installed"
-        Write-Info "Please install Node.js 18.0.0 or later from https://nodejs.org/"
+        Write-Info "Please install Node.js 24 LTS (24.22.1 or later) from https://nodejs.org/"
         exit 1
     }
     
     $nodeVersion = (node --version).TrimStart('v')
-    $requiredVersion = "18.0.0"
+    # Patched releases for the October 2026 Node.js security release (CVE-2026-111497 & co.)
+    $major = [int]($nodeVersion.Split('.')[0])
+    $minPatched = @{ 22 = "22.23.4"; 24 = "24.22.1"; 26 = "26.12.1" }
+    $isOk = $false
+    if ($minPatched.ContainsKey($major)) {
+        $isOk = (Compare-Version $nodeVersion $minPatched[$major]) -ge 0
+    } elseif ($major -gt 26) {
+        $isOk = $true
+    }
     
-    if ((Compare-Version $nodeVersion $requiredVersion) -lt 0) {
-        Write-Error "Node.js version $nodeVersion is too old"
-        Write-Info "Please upgrade to Node.js $requiredVersion or later"
+    if (-not $isOk) {
+        Write-Error "Node.js version $nodeVersion is unsupported or missing security fixes"
+        Write-Info "Please upgrade to Node.js 22.23.4+, 24.22.1+ (recommended) or 26.12.1+"
         exit 1
     }
     

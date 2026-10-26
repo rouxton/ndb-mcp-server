@@ -27,16 +27,17 @@ command_exists() {
 check_node_version() {
     if ! command_exists node; then
         print_error "Node.js is not installed"
-        print_info "Please install Node.js 18.0.0 or later from https://nodejs.org/"
+        print_info "Please install Node.js 24 LTS (24.22.1 or later) from https://nodejs.org/"
         exit 1
     fi
     
     local node_version=$(node --version | cut -d'v' -f2)
-    local required_version="18.0.0"
+    # Patched releases for the October 2026 Node.js security release (CVE-2026-111497 & co.)
+    local required_range="^22.23.4 || ^24.22.1 || >=26.12.1"
     
-    if ! npx semver -r ">=$required_version" "$node_version" >/dev/null 2>&1; then
-        print_error "Node.js version $node_version is too old"
-        print_info "Please upgrade to Node.js $required_version or later"
+    if ! npx --yes semver -r "$required_range" "$node_version" >/dev/null 2>&1; then
+        print_error "Node.js version $node_version is unsupported or missing security fixes"
+        print_info "Please upgrade to Node.js 22.23.4+, 24.22.1+ (recommended) or 26.12.1+"
         exit 1
     fi
     

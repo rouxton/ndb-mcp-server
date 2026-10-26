@@ -14,7 +14,7 @@ Steps to reproduce, including the tool called and its parameters.
 
 ## Environment
 - OS: [e.g. macOS 13.0, Windows 11, Ubuntu 22.04]
-- Node.js version: [e.g. 18.15.0]
+- Node.js version: [e.g. 24.22.1]
 - NDB MCP Server version: [e.g. 1.4.0]
 - NDB version: [e.g. 2.5.1]
 

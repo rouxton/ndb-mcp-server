@@ -22,6 +22,10 @@ export class NDBClient {
       headers: {
         'Content-Type': 'application/json',
         'Accept': 'application/json',
+        // Defense in depth against CVE-2026-111497 (Node.js Brotli decoder RCE):
+        // never ask the NDB API for Brotli-compressed responses. Matters most when
+        // NDB_VERIFY_SSL=false, where a MITM could otherwise inject a crafted `br` body.
+        'Accept-Encoding': 'gzip, deflate',
         'User-Agent': 'NDB-MCP-Server/1.4.1'
       },
       httpsAgent: new https.Agent({

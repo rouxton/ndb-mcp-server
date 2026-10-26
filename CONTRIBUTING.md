@@ -15,7 +15,7 @@ We welcome contributions of all kinds:
 ## 🚀 Getting Started
 
 ### Prerequisites
-- Node.js 18.0.0 or later
+- Node.js 22.23.4+, 24.22.1+ (recommended, see `.nvmrc`) or 26.12.1+
 - Git
 - Access to a Nutanix NDB environment for testing (optional but recommended)
 
@@ -220,7 +220,7 @@ What you expected to happen.
 
 **Environment:**
 - OS: [e.g. macOS 12.0]
-- Node.js version: [e.g. 18.15.0]
+- Node.js version: [e.g. 24.22.1]
 - NDB version: [e.g. 2.5.1]
 - Server version: [e.g. 1.0.0]
 

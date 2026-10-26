@@ -64,13 +64,15 @@ const ScheduleSchema = z.object({
   weeklySchedule: WeeklyScheduleSchema.optional(),
   monthlySchedule: MonthlyScheduleSchema.optional(),
   quartelySchedule: QuartelyScheduleSchema.optional(),
-  // WORKAROUND (cont'd, see YearlyScheduleSchema above): .default({}) instead
+  // WORKAROUND (cont'd, see YearlyScheduleSchema above): .prefault({}) instead
   // of .optional() so that when the caller omits yearlySchedule entirely
   // (not just its `enabled` field), Zod still parses an empty object through
   // YearlyScheduleSchema and applies its enabled:true default. With plain
   // .optional(), a missing key short-circuits before that inner default ever
   // runs, which is what let an all-null schedule slip through in testing.
-  yearlySchedule: YearlyScheduleSchema.default({})
+  // (Zod 4: .prefault() is the old Zod 3 .default() semantics — the value is
+  // parsed through the schema. Zod 4's .default() would return {} as-is.)
+  yearlySchedule: YearlyScheduleSchema.prefault({})
 });
 
 const TimeMachineInfoSchema = z.object({
@@ -322,10 +324,10 @@ export const RestoreDatabaseRequestSchema = z.object({
 });
 
 export const UpdateTimeMachineRequestSchema = z.object({
-  timemachine_id: z.string().uuid("timemachine_id must be a valid UUID"),
+  timemachine_id: z.guid("timemachine_id must be a valid UUID"),
   name: z.string().optional(),
   description: z.string().optional(),
-  slaId: z.string().uuid("slaId must be a valid UUID").optional(),
+  slaId: z.guid("slaId must be a valid UUID").optional(),
   schedule: ScheduleSchema.optional(),
   tags: z.array(TagSchema).optional(),
   scheduleId: z.string().optional(),

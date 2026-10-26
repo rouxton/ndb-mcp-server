@@ -15,7 +15,7 @@ Tailor the assistant's guidance to your context via `NDB_CUSTOM_INSTRUCTIONS` �
 🚀 **[5-Minute Setup Guide](docs/quick-start.md)** - Get started immediately with examples
 
 ### Prerequisites
-- **Node.js** 18.0.0 or later
+- **Node.js** 22.23.4+, 24.22.1+ (recommended) or 26.12.1+ — earlier releases are affected by the October 2026 Node.js security vulnerabilities
 - **NDB Environment** with API access
 - **Valid credentials** with appropriate permissions
 

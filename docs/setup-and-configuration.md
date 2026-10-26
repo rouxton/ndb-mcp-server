@@ -60,7 +60,7 @@ PowerShell -ExecutionPolicy Bypass -File scripts/setup.ps1
 The automated setup performs these steps in sequence:
 
 1. **System Requirements Check**
-   - Verifies Node.js 18.0.0+ is installed
+   - Verifies a patched Node.js release is installed (22.23.4+, 24.22.1+ or 26.12.1+)
    - Checks npm availability and version
    - Validates system compatibility
 
@@ -652,12 +652,13 @@ Set-ExecutionPolicy -ExecutionPolicy RemoteSigned -Scope CurrentUser
 PowerShell -ExecutionPolicy Bypass -File scripts/setup.ps1
 ```
 
-**Node.js Version Too Old**
+**Node.js Version Unsupported**
 ```bash
-# Error: Node.js version X.X.X is too old
-# Install Node.js 18.0.0 or later from https://nodejs.org/
-node --version  # Should show 18.0.0 or higher
+# Error: Node.js version X.X.X is unsupported or missing security fixes
+# Install Node.js 24 LTS (24.22.1 or later) from https://nodejs.org/
+node --version  # Should show v22.23.4+, v24.22.1+ or v26.12.1+
 ```
+The minimum versions track the October 2026 Node.js security release (CVE-2026-111497, Brotli decoder RCE, plus TLS hostname-verification bypasses). Node.js 20 and earlier are end-of-life and won't receive these fixes. The server also prints a warning on startup when it runs on a vulnerable runtime — check the MCP client logs (e.g. Claude Desktop), since it launches whichever `node` is first on its PATH.
 
 **Setup Script Interrupted**
 ```bash
